@@ -85,6 +85,8 @@ export default function TaskDetailPage() {
   const covering = !!series && !!t.assignee_member_id && !!dayOwnerId && t.assignee_member_id !== dayOwnerId
   const canTakeDay = !!series && active && !mine && !!me?.user_id && ['unassigned', 'requested', 'declined', 'accepted', 'overdue'].includes(t.status)
   const split = series ? whoLabel(series, memberById) : null
+  const openTask = active && !t.assignee_member_id && !myReq
+  const markDone = () => { if (confirm('Mark this as already done?')) complete.mutate({ p_task: id }) }
   const end = t.due_at ? new Date(+new Date(t.due_at) + t.duration_min * 60000).toISOString() : null
 
   async function sendComment() {
@@ -148,11 +150,9 @@ export default function TaskDetailPage() {
   }
   if (active) {
     more.push({ label: 'Edit task', icon: <Pencil />, run: () => setSheet('edit') })
-    if (!t.assignee_member_id && !myReq) more.push({ label: 'Ask someone', icon: <UserRound />, run: () => setSheet('ask') })
     if (mine && t.status === 'accepted') more.push({ label: 'Start now', icon: <Play />, run: () => start.mutate({ p_task: id }) })
     if (series && mine) more.push({ label: 'Need help?', icon: <HelpCircle />, run: () => setSheet('help') })
     else if (t.assignee_member_id) more.push({ label: 'Hand over', icon: <Repeat />, run: () => setSheet('transfer') })
-    if (!t.assignee_member_id) more.push({ label: 'Already done', icon: <CheckCircle2 />, run: () => complete.mutate({ p_task: id }) })
     if (mine) more.push({ label: 'Give back', icon: <Undo2 />, run: () => { if (confirm('Give this task back? The family will see it needs someone.')) unassign.mutate({ p_task: id }) } })
     if (canCancel) more.push({ label: 'Cancel task', icon: <X />, danger: true, run: () => { const r = prompt('Cancel this task? Optional reason:'); if (r !== null) cancel.mutate({ p_task: id, p_reason: r || null }) } })
   }
@@ -245,7 +245,12 @@ export default function TaskDetailPage() {
         ) : canTakeDay ? (
           <>
             <Button size="lg" className="w-full" onClick={() => cover.mutate({ p_task: id })} loading={cover.isPending}>I’ll do this one</Button>
-            <p className="mt-2 text-center text-xs text-muted">Just this day. {assignee ? `${assignee.display_name} will be told.` : ''}</p>
+            {openTask ? (
+              <div className="mt-2.5 grid grid-cols-2 gap-2.5">
+                <Button variant="secondary" onClick={() => setSheet('ask')}><UserRound className="h-4 w-4" />Ask someone</Button>
+                <Button variant="secondary" onClick={markDone} loading={complete.isPending}><CheckCircle2 className="h-4 w-4" />Already done</Button>
+              </div>
+            ) : <p className="mt-2 text-center text-xs text-muted">Just this day. {assignee ? `${assignee.display_name} will be told.` : ''}</p>}
           </>
         ) : mine && series && !t.help_wanted ? (
           <div className="grid grid-cols-2 gap-2.5">
@@ -267,11 +272,20 @@ export default function TaskDetailPage() {
         ) : t.assignee_member_id ? (
           <Button size="lg" className="w-full" onClick={() => complete.mutate({ p_task: id })} loading={complete.isPending}>Mark done</Button>
         ) : (
-          <div className="grid grid-cols-2 gap-2.5">
-            <Button size="lg" variant="secondary" onClick={() => setSheet('ask')}>Ask someone</Button>
-            {me?.kind === 'adult' ? <Button size="lg" onClick={() => claim.mutate({ p_task: id })} loading={claim.isPending}>I’ll take it</Button>
-              : <Button size="lg" onClick={() => complete.mutate({ p_task: id })}>Already done</Button>}
-          </div>
+          me?.kind === 'adult' ? (
+            <>
+              <Button size="lg" className="w-full" onClick={() => claim.mutate({ p_task: id })} loading={claim.isPending}>I’ll take it</Button>
+              <div className="mt-2.5 grid grid-cols-2 gap-2.5">
+                <Button variant="secondary" onClick={() => setSheet('ask')}><UserRound className="h-4 w-4" />Ask someone</Button>
+                <Button variant="secondary" onClick={markDone} loading={complete.isPending}><CheckCircle2 className="h-4 w-4" />Already done</Button>
+              </div>
+            </>
+          ) : (
+            <div className="grid grid-cols-2 gap-2.5">
+              <Button size="lg" variant="secondary" onClick={() => setSheet('ask')}>Ask someone</Button>
+              <Button size="lg" onClick={markDone}>Already done</Button>
+            </div>
+          )
         )}
       </div>
 
