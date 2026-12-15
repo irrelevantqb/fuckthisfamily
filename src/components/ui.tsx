@@ -5,6 +5,7 @@ import { Link, useNavigate } from 'react-router'
 import { Toaster } from 'sonner'
 import type { Member, TaskStatus } from '../lib/types'
 import { getTheme, useTheme, type ThemePref } from '../app/theme'
+import { usePhotoUrl } from '../lib/photos'
 
 export function ThemedToaster() {
   const dark = typeof document !== 'undefined' && document.documentElement.classList.contains('dark')
@@ -74,15 +75,18 @@ export function Sheet({ open, onClose, title, children, footer }: { open: boolea
   )
 }
 
-export function Avatar({ member, size = 32, ring }: { member?: Pick<Member, 'display_name' | 'color'> | null; size?: number; ring?: boolean }) {
+export function Avatar({ member, size = 32, ring, photo }: { member?: (Pick<Member, 'display_name' | 'color'> & { avatar_url?: string | null }) | null; size?: number; ring?: boolean; photo?: string | null }) {
   const name = member?.display_name ?? '?'
   const initials = name.replace(/\(.*?\)/g, '').trim().split(/\s+/).map((p) => p[0]).slice(0, 2).join('').toUpperCase() || '?'
+  const path = photo !== undefined ? photo : member?.avatar_url
+  const signed = usePhotoUrl('avatars', path && !path.startsWith('http') ? path : null)
+  const src = path?.startsWith('http') ? path : signed
   return (
     <span
       title={name}
-      className={clsx('inline-flex shrink-0 items-center justify-center rounded-full font-semibold text-white', ring && 'ring-2 ring-canvas')}
+      className={clsx('relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full font-semibold text-white', ring && 'ring-2 ring-canvas')}
       style={{ width: size, height: size, background: member?.color ?? '#A1A1AA', fontSize: size * 0.38 }}
-    >{initials}</span>
+    >{initials}{src && <img src={src} alt="" className="absolute inset-0 h-full w-full object-cover" />}</span>
   )
 }
 

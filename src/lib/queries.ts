@@ -3,7 +3,7 @@ import { toast } from 'sonner'
 import { supabase } from './supabase'
 import { must, showError } from './errors'
 import type {
-  AvailabilityBlock, CalendarEvent, Commitment, DogLog, NotificationRow, PetStatus, RecurringSchedule,
+  AvailabilityBlock, CalendarEvent, ChatMessage, ChatOverview, Commitment, DogLog, NotificationRow, PetStatus, RecurringSchedule,
   ScheduleException, SeriesRequest, Suggestion, Task, TaskRequest, TaskSeries,
 } from './types'
 
@@ -114,6 +114,7 @@ export function useNotifications(memberId: string | undefined) {
     queryKey: ['notifications', memberId],
     enabled: !!memberId,
     queryFn: async () => must(await supabase.from('notifications').select('*').eq('member_id', memberId!)
+      .neq('kind', 'chat_message') // chat has its own badge
       .order('created_at', { ascending: false }).limit(100)) as NotificationRow[],
   })
 }
@@ -138,6 +139,23 @@ export function useBlocks(hid: string | undefined) {
     enabled: !!hid,
     queryFn: async () => must(await supabase.from('availability_blocks').select('*').eq('household_id', hid!)
       .gte('ends_at', new Date(Date.now() - 7 * 86400000).toISOString()).order('starts_at')) as AvailabilityBlock[],
+  })
+}
+
+export function useChats(hid: string | undefined) {
+  return useQuery({
+    queryKey: ['chats', hid],
+    enabled: !!hid,
+    queryFn: async () => must(await supabase.rpc('chat_overview', { p_household: hid })) as ChatOverview[],
+  })
+}
+
+export function useChatMessages(threadId: string | undefined) {
+  return useQuery({
+    queryKey: ['chat-messages', threadId],
+    enabled: !!threadId,
+    queryFn: async () => (must(await supabase.from('chat_messages').select('*').eq('thread_id', threadId!)
+      .order('id', { ascending: false }).limit(200)) as ChatMessage[]).reverse(),
   })
 }
 

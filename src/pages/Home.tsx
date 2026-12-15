@@ -1,6 +1,6 @@
 import clsx from 'clsx'
 import { format } from 'date-fns'
-import { Bell, ChevronRight } from 'lucide-react'
+import { Bell, Briefcase, ChevronRight, MessageCircle } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { useHH, useNow } from '../app/household'
@@ -8,12 +8,16 @@ import { Avatar, Badge, Button, Empty, IconButton, List, SectionTitle, Sheet } f
 import { TaskCard } from '../components/tasks'
 import { PottyButtons } from '../components/dog'
 import { AskPopup } from '../components/requests'
-import { useBusy, useEvents, useNotifications, useOpenRequests, usePetStatus, useSeries, useSeriesRequests, useTasks } from '../lib/queries'
+import { useChatUnread } from './Chat'
+import { nextShift, shiftTimes } from '../lib/schedule'
+import { useBusy, useEvents, useNotifications, useSchedules, useOpenRequests, usePetStatus, useSeries, useSeriesRequests, useTasks } from '../lib/queries'
 import { collapseSeries } from '../lib/recurrence'
 import { routineLabel } from '../components/routines'
 import { Repeat } from 'lucide-react'
 import { countdown } from '../lib/potty'
-import { dayBounds, fmtTime, nowIn, relative } from '../lib/time'
+import { dayBounds, fmtTime, inTz, nowIn, relative } from '../lib/time'
+
+const isSameDayTz = (iso: string, tz: string) => format(inTz(iso, tz), 'yyyy-MM-dd') === format(nowIn(tz), 'yyyy-MM-dd')
 
 const OPEN = ['unassigned', 'requested', 'accepted', 'in_progress', 'declined', 'overdue']
 
@@ -35,6 +39,9 @@ export default function HomePage() {
   const st = usePetStatus(pet?.id).data
 
   const unread = notes.filter((n) => !n.read_at).length
+  const chatUnread = useChatUnread()
+  const sched = useSchedules(hid).data
+  const shift = me && sched ? nextShift(sched.schedules, sched.exceptions, me.id, tz, now) : null
   const myRequests = requests.filter((r) => r.requested_member_id === me?.id)
   const reqByTask = new Map(requests.map((r) => [r.task_id, r]))
   const overdue = tasks.filter((t) => t.status === 'overdue')
@@ -78,6 +85,9 @@ export default function HomePage() {
           <h1 className="truncate text-[32px] font-semibold leading-tight tracking-tight">Hi, {firstName}</h1>
         </div>
         <div className="flex items-center gap-2">
+          <IconButton to="/chat" label={`Chat${chatUnread ? `, ${chatUnread} unread` : ''}`}>
+            <MessageCircle />{chatUnread > 0 && <span className="absolute -right-0.5 -top-0.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-danger px-1 text-[11px] font-bold text-white ring-2 ring-canvas">{chatUnread > 9 ? '9+' : chatUnread}</span>}
+          </IconButton>
           <IconButton to="/notifications" label={`Notifications${unread ? `, ${unread} unread` : ''}`}>
             <Bell />{unread > 0 && <span className="absolute right-2.5 top-2.5 h-2 w-2 rounded-full bg-danger ring-2 ring-canvas" />}
           </IconButton>
@@ -97,6 +107,17 @@ export default function HomePage() {
             : `${todayTasks.length} task${todayTasks.length === 1 ? '' : 's'} · ${timeline.length - todayTasks.length} on the calendar`}
         </p>
       </div>
+
+      {shift && (
+        <Link to="/schedule" className="glass mt-3 flex items-center gap-3 rounded-[22px] px-4 py-3">
+          <Briefcase className="h-5 w-5 shrink-0" />
+          <span className="min-w-0 flex-1 truncate text-[15px]">
+            <span className="font-semibold">{shift.now ? `At ${shift.schedule.title.toLowerCase()}` : `Next: ${shift.schedule.title}`}</span>
+            <span className="text-muted"> · {shift.now ? `until ${fmtTime(shift.end, tz)}` : `${isSameDayTz(shift.start, tz) ? 'today' : format(inTz(shift.start, tz), 'EEE')} ${shiftTimes(shift.schedule)}`}</span>
+          </span>
+          <ChevronRight className="h-4 w-4 text-muted" />
+        </Link>
+      )}
 
       <AskPopup />
       {(needsYou.length > 0 || myRoutineAsks.length > 0) && (

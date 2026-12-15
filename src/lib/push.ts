@@ -1,4 +1,4 @@
-import { supabase, VAPID_PUBLIC_KEY } from './supabase'
+import { supabase, SW_URL, VAPID_PUBLIC_KEY } from './supabase'
 
 export type PushSupport =
   | { ok: true }
@@ -46,7 +46,7 @@ export async function enablePush(householdId: string, memberId: string, userId: 
   if (!s.ok) throw new Error(PUSH_HELP[s.reason])
   const perm = await Notification.requestPermission()
   if (perm !== 'granted') throw new Error(PUSH_HELP.denied)
-  const reg = (await navigator.serviceWorker.getRegistration()) ?? (await navigator.serviceWorker.register('/sw.js'))
+  const reg = (await navigator.serviceWorker.getRegistration()) ?? (await navigator.serviceWorker.register(SW_URL))
   await navigator.serviceWorker.ready
   const sub = (await reg.pushManager.getSubscription()) ?? await reg.pushManager.subscribe({
     userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY!),

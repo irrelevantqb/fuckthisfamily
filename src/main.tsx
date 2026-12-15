@@ -1,3 +1,4 @@
+import { SW_URL } from './lib/supabase'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -26,6 +27,6 @@ createRoot(document.getElementById('root')!).render(
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').catch((e) => console.warn('Service worker registration failed', e))
+    navigator.serviceWorker.register(SW_URL).catch((e) => console.warn('Service worker registration failed', e))
   })
 }

@@ -45,6 +45,9 @@ const LIVE_TABLES: Record<string, string[]> = {
   attachments: ['attachments'],
   dog_care_logs: ['dog-logs', 'pet-status'],
   notifications: ['notifications'],
+  chat_threads: ['chats'],
+  chat_members: ['chats'],
+  chat_messages: ['chats', 'chat-messages'],
 }
 
 export function HouseholdProvider({ children }: { children: ReactNode }) {

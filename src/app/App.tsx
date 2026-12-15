@@ -16,6 +16,9 @@ import DogPage from '../pages/Dog'
 import SettingsPage from '../pages/Settings'
 import NotificationsPage from '../pages/Notifications'
 import ComingSoon from '../pages/ComingSoon'
+import SchedulePage from '../pages/Schedule'
+import CheckInPage from '../pages/CheckIn'
+import ChatListPage, { ChatThreadPage } from '../pages/Chat'
 
 export default function App() {
   const { session, authLoading, households, householdsLoading, household } = useHousehold()
@@ -49,7 +52,11 @@ export default function App() {
         <Route path="routines/:id" element={<RoutinePage />} />
         <Route path="dog" element={<DogPage />} />
         <Route path="ai" element={<ComingSoon kind="ai" />} />
-        <Route path="chat" element={<ComingSoon kind="chat" />} />
+        <Route path="chat" element={<ChatListPage />} />
+        <Route path="chat/:threadId" element={<ChatThreadPage />} />
+        <Route path="schedule" element={<SchedulePage />} />
+        <Route path="schedule/:memberId" element={<SchedulePage />} />
+        <Route path="check/:taskId" element={<CheckInPage />} />
         <Route path="settings/*" element={<SettingsPage />} />
         <Route path="notifications" element={<NotificationsPage />} />
         <Route path="onboarding" element={<Onboarding />} />

@@ -11,9 +11,10 @@ import { BlockSheet, EventSheet, ScheduleSheet } from '../components/calendar'
 import { useBlocks, useBusy, useEvents, useSchedules, useTasks } from '../lib/queries'
 import { supabase } from '../lib/supabase'
 import { must, showError } from '../lib/errors'
-import { DAY_NAMES, dayBounds, fmtTime, inTz, nowIn, timeLabel } from '../lib/time'
+import { dayBounds, fmtTime, inTz, nowIn } from '../lib/time'
 import type { CalendarEvent, RecurringSchedule } from '../lib/types'
 import { repeatLabel, upcomingOccurrences } from '../lib/recurrence'
+import { shiftTimes, weekdaysLabel } from '../lib/schedule'
 
 type Item = { key: string; start: string; end?: string; title: string; memberId?: string | null; kind: 'event' | 'task' | 'schedule' | 'block' | 'busy'; event?: CalendarEvent; taskId?: string; state?: string; allDay?: boolean; status?: string; repeat?: string | null; upcoming?: boolean }
 
@@ -131,6 +132,7 @@ export default function CalendarPage() {
                 )
                 if (i.kind === 'task') return <Link key={i.key} to={`/tasks/${i.taskId}`} className="block active:bg-soft">{body}</Link>
                 if (i.kind === 'event') return <button key={i.key} className="block w-full text-left active:bg-soft" onClick={() => setSheet({ kind: 'event', event: i.event })}>{body}</button>
+                if (i.kind === 'schedule' && i.memberId) return <Link key={i.key} to={`/schedule/${i.memberId}`} className="block active:bg-soft">{body}</Link>
                 return <div key={i.key}>{body}</div>
               })}
             </List>
@@ -175,7 +177,7 @@ function AvailabilityTab({ onAddBlock, onEditSchedule }: { onAddBlock: () => voi
     <div>
       <div className="flex gap-2">
         <Button variant="secondary" className="flex-1" onClick={onAddBlock}>Block out time</Button>
-        <Button variant="secondary" className="flex-1" onClick={() => onEditSchedule(null)}>Add weekly schedule</Button>
+        <Link to="/schedule" className="glass inline-flex min-h-11 flex-1 items-center justify-center rounded-full px-5 text-[15px] font-semibold">Weekly schedules</Link>
       </div>
       <p className="muted mt-2 text-xs">Availability means someone <i>might</i> be able to help. Homebase always asks before assigning anything.</p>
       {members.map((m) => {
@@ -195,7 +197,7 @@ function AvailabilityTab({ onAddBlock, onEditSchedule }: { onAddBlock: () => voi
                     <div className="flex items-center gap-2">
                       <div className="min-w-0 flex-1">
                         <div className="font-semibold">{s.title} <Badge tone={s.state === 'available' ? 'green' : s.state === 'busy' ? 'amber' : 'red'}>{s.state}</Badge></div>
-                        <div className="muted text-sm">{s.days_of_week.map((d) => DAY_NAMES[d]).join(', ')} · {timeLabel(s.start_time)}–{timeLabel(s.end_time)}{s.effective_from > today && ` · starts ${s.effective_from}`}</div>
+                        <div className="muted text-sm">{weekdaysLabel(s.days_of_week)} · {shiftTimes(s)}{s.effective_from > today && ` · starts ${s.effective_from}`}</div>
                       </div>
                       {canManage(m.id) && <>
                         <Button size="sm" variant="ghost" onClick={() => skipDate(s)}>Skip a day</Button>

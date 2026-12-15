@@ -668,6 +668,218 @@ begin
   perform pg_temp.as_admin();
 end $$;
 
+
+-- ---------------------------------------------------------------- Weekly schedule: overnight shift
+do $$
+declare h uuid := pg_temp.g('h'); d date; s timestamptz; st text;
+begin
+  d := (now() at time zone 'America/Los_Angeles')::date + 3;
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a2');
+  insert into public.recurring_schedules (household_id, member_id, title, days_of_week, start_time,
+                                          end_time, state, effective_from)
+  values (h, pg_temp.g('dad'), 'Night shift', array[0,1,2,3,4,5,6]::smallint[], '22:00', '06:00',
+          'unavailable', current_date - 7);
+  s := (d + time '02:00') at time zone 'America/Los_Angeles';
+  select state into st from public.suggest_assignees(h, s, s + interval '30 minutes') where member_id = pg_temp.g('dad');
+  perform pg_temp.ok(st = 'unavailable', 'S1 overnight shift (10 PM–6 AM) blocks 2 AM the next morning');
+  s := (d + time '12:00') at time zone 'America/Los_Angeles';
+  select state into st from public.suggest_assignees(h, s, s + interval '30 minutes') where member_id = pg_temp.g('dad');
+  perform pg_temp.ok(st <> 'unavailable', 'S1 overnight shift leaves midday free');
+  -- Mom (admin) can edit Dad's schedule; Eve (other family) cannot see it
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000b1');
+  perform pg_temp.ok((select count(*) from public.recurring_schedules where member_id = pg_temp.g('dad')) = 0,
+                     'S2 other households cannot see a schedule');
+  perform pg_temp.as_admin();
+  delete from public.recurring_schedules where title = 'Night shift';
+end $$;
+
+-- ---------------------------------------------------------------- Check-ins: "Did you finish?"
+do $$
+declare h uuid := pg_temp.g('h'); t uuid; t2 uuid; n bigint; tok text; res jsonb; c int;
+begin
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a2');
+  t := public.create_task(h, 'Take out trash', now() - interval '40 minutes', 30, 'general', p_mode => 'self');
+  perform pg_temp.as_admin();
+  perform internal.mark_overdue();
+  perform pg_temp.ok((select count(*) from public.scheduled_notifications
+                      where task_id = t and kind = 'task_checkin' and target_member_id = pg_temp.g('dad')) = 1,
+                     'C1 when an owned task''s time is up, its owner gets a check-in');
+  perform pg_temp.ok((select count(*) from public.scheduled_notifications
+                      where task_id = t and kind = 'task_overdue') = 0,
+                     'C1 the check-in replaces the plain overdue ping');
+  perform internal.process_due_notifications();
+  select id into n from public.notifications where task_id = t and kind = 'task_checkin';
+  perform pg_temp.ok(n is not null and (select url from public.notifications where id = n) = '/check/' || t,
+                     'C1 check-in opens the one-tap screen');
+
+  -- one-tap "I'm done" from the notification, without signing in
+  insert into public.push_subscriptions (household_id, member_id, user_id, endpoint, p256dh, auth)
+  values (h, pg_temp.g('dad'), '00000000-0000-0000-0000-0000000000a2', 'https://push.test/dad', 'k', 'a');
+  update public.notifications set push_status = 'pending' where id = n;
+  select action_token into tok from public.claim_push_batch(50) where notification_id = n;
+  perform pg_temp.ok(length(tok) = 48, 'C2 check-in push carries a one-time action token');
+  perform pg_temp.ok((select count(*) from public.notification_actions where token_hash = tok) = 0,
+                     'C2 only a hash of the token is stored');
+  perform set_config('request.jwt.claims', '{"role":"anon"}', true);
+  set local role anon;
+  res := public.notification_action(tok, 'done');
+  perform pg_temp.ok((res ->> 'ok')::boolean, 'C2 "I''m done" works from the notification');
+  res := public.notification_action(tok, 'done');
+  perform pg_temp.ok(res ->> 'error' = 'used', 'C2 the same token cannot be used twice');
+  res := public.notification_action(repeat('0', 48), 'done');
+  perform pg_temp.ok(res ->> 'error' = 'invalid', 'C2 a made-up token is rejected');
+  begin
+    perform 1 from public.notification_actions;
+    raise exception 'FAILED: anon read tokens';
+  exception when insufficient_privilege then raise notice 'ok - C2 tokens are not readable';
+  end;
+  perform pg_temp.as_admin();
+  perform pg_temp.ok((select status = 'completed' and completed_by_member_id = pg_temp.g('dad')
+                      from public.tasks where id = t), 'C2 task is completed as Dad');
+  perform pg_temp.ok((select count(*) from public.task_activity where task_id = t and action = 'completed') = 1,
+                     'C2 completion is in the history');
+
+  -- "Not yet": ask again later; finishing drops it
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a2');
+  t2 := public.create_task(h, 'Fold laundry', now() - interval '40 minutes', 30, 'general', p_mode => 'self');
+  perform pg_temp.as_admin();
+  perform internal.mark_overdue();
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a2');
+  perform public.snooze_checkin(t2, 15);
+  perform pg_temp.as_admin();
+  perform pg_temp.ok((select count(*) from public.scheduled_notifications where task_id = t2 and kind = 'task_checkin'
+                      and status = 'pending' and fire_at > now() + interval '14 minutes') = 1,
+                     'C3 "not yet" asks again in 15 minutes');
+  begin
+    perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
+    perform public.snooze_checkin(t2, 15);
+    raise exception 'FAILED: Mom snoozed Dad''s check-in';
+  exception when insufficient_privilege then raise notice 'ok - C3 only the owner can snooze';
+  end;
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a2');
+  perform public.complete_task(t2);
+  perform pg_temp.as_admin();
+  perform pg_temp.ok((select count(*) from public.scheduled_notifications where task_id = t2 and kind = 'task_checkin'
+                      and status = 'pending') = 0, 'C3 finishing cancels the pending check-in');
+  delete from public.push_subscriptions where endpoint = 'https://push.test/dad';
+end $$;
+
+-- ---------------------------------------------------------------- Photos
+do $$
+declare h uuid := pg_temp.g('h'); ok boolean;
+begin
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a2');
+  insert into storage.objects (bucket_id, name, owner_id)
+  values ('avatars', h || '/' || pg_temp.g('dad') || '/me.jpg', '00000000-0000-0000-0000-0000000000a2');
+  insert into storage.objects (bucket_id, name, owner_id)
+  values ('avatars', h || '/' || pg_temp.g('kid') || '/lily.jpg', '00000000-0000-0000-0000-0000000000a2');
+  insert into storage.objects (bucket_id, name, owner_id)
+  values ('avatars', h || '/' || pg_temp.g('pet') || '/biscuit.jpg', '00000000-0000-0000-0000-0000000000a2');
+  update public.household_members set avatar_url = h || '/' || pg_temp.g('dad') || '/me.jpg' where id = pg_temp.g('dad');
+  raise notice 'ok - P1 Dad sets photos for himself, a kid and the dog';
+  begin
+    insert into storage.objects (bucket_id, name, owner_id)
+    values ('avatars', h || '/' || pg_temp.g('gma') || '/x.jpg', '00000000-0000-0000-0000-0000000000a2');
+    raise exception 'FAILED: Dad set Grandma''s photo';
+  exception when insufficient_privilege then raise notice 'ok - P1 adults cannot change another adult''s photo';
+  end;
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a3');
+  perform pg_temp.ok((select count(*) from storage.objects where bucket_id = 'avatars') = 3,
+                     'P2 family can see the photos');
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000b1');
+  perform pg_temp.ok((select count(*) from storage.objects where bucket_id = 'avatars') = 0,
+                     'P2 another family cannot see them');
+  begin
+    insert into storage.objects (bucket_id, name, owner_id)
+    values ('avatars', h || '/' || pg_temp.g('kid') || '/x.jpg', '00000000-0000-0000-0000-0000000000b1');
+    raise exception 'FAILED: outsider uploaded';
+  exception when insufficient_privilege then raise notice 'ok - P2 another family cannot upload';
+  end;
+  perform pg_temp.as_admin();
+end $$;
+
+-- ---------------------------------------------------------------- Chat
+do $$
+declare h uuid := pg_temp.g('h'); fam uuid; dm uuid; dm2 uuid; m public.chat_messages; ov record; c int;
+begin
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
+  select id into fam from public.chat_threads where household_id = h and kind = 'family';
+  perform pg_temp.ok(fam is not null, 'M1 every household has a family chat');
+  perform pg_temp.ok((select count(*) from public.chat_members where thread_id = fam) = 4
+                     and not exists (select 1 from public.chat_members where thread_id = fam and member_id = pg_temp.g('kid')),
+                     'M1 everyone with a login is in it, incl. a kid with a login (not kids without one)');
+  perform pg_temp.as_admin();
+  update public.chat_members set last_read_at = now() - interval '1 minute'; -- one transaction: back-date joins
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
+  m := public.send_message(fam, 'Dinner at 6!');
+  perform pg_temp.as_admin();
+  perform pg_temp.ok((select count(*) from public.scheduled_notifications where kind = 'chat_message'
+                      and payload ->> 'url' = '/chat/' || fam) = 3, 'M2 the others are notified, not the sender');
+  perform pg_temp.ok((select target_member_id from public.scheduled_notifications where kind = 'chat_message'
+                      and target_member_id = pg_temp.g('mom')) is null, 'M2 sender gets no push');
+
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a2');
+  select * into ov from public.chat_overview(h) where thread_id = fam;
+  perform pg_temp.ok(ov.unread = 1 and ov.last_body = 'Dinner at 6!', 'M3 Dad sees 1 unread');
+  perform public.mark_chat_read(fam);
+  select * into ov from public.chat_overview(h) where thread_id = fam;
+  perform pg_temp.ok(ov.unread = 0, 'M3 reading clears it');
+
+  dm := public.open_direct_chat(pg_temp.g('mom'));
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
+  dm2 := public.open_direct_chat(pg_temp.g('dad'));
+  perform pg_temp.ok(dm = dm2, 'M4 a pair has one 1-on-1 chat');
+  m := public.send_message(dm, 'Can you grab milk?');
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a3');
+  perform pg_temp.ok((select count(*) from public.chat_messages where thread_id = dm) = 0,
+                     'M4 Grandma cannot read Mom and Dad''s 1-on-1');
+  begin
+    perform public.send_message(dm, 'hi');
+    raise exception 'FAILED: Grandma posted in a DM';
+  exception when insufficient_privilege then raise notice 'ok - M4 or post in it';
+  end;
+  begin
+    insert into public.chat_messages (thread_id, household_id, body) values (fam, h, 'sneaky');
+    raise exception 'FAILED: direct insert';
+  exception when insufficient_privilege then raise notice 'ok - M4 messages only go through send_message';
+  end;
+  begin
+    perform public.open_direct_chat(pg_temp.g('kid'));
+    raise exception 'FAILED: chat with kid without login';
+  exception when invalid_parameter_value then raise notice 'ok - M5 kids without a login cannot be messaged';
+  end;
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000b1');
+  perform pg_temp.ok((select count(*) from public.chat_messages where household_id = h) = 0,
+                     'M5 another family sees no messages');
+
+  -- photo in chat: only that chat's members can upload/see it
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
+  insert into storage.objects (bucket_id, name, owner_id)
+  values ('chat-photos', h || '/' || dm || '/p.jpg', '00000000-0000-0000-0000-0000000000a1');
+  m := public.send_message(dm, '', h || '/' || dm || '/p.jpg');
+  begin
+    m := public.send_message(dm, '', h || '/' || fam || '/p.jpg');
+    raise exception 'FAILED: photo from another chat';
+  exception when invalid_parameter_value then raise notice 'ok - M6 photos must belong to the chat';
+  end;
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a3');
+  perform pg_temp.ok((select count(*) from storage.objects where bucket_id = 'chat-photos') = 0,
+                     'M6 Grandma cannot see the 1-on-1 photo');
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a2');
+  perform pg_temp.ok((select count(*) from storage.objects where bucket_id = 'chat-photos') = 1,
+                     'M6 Dad can');
+  begin
+    perform public.delete_message(m.id);
+    raise exception 'FAILED: Dad deleted Mom''s message';
+  exception when insufficient_privilege then raise notice 'ok - M7 only the author can delete';
+  end;
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
+  perform public.delete_message(m.id);
+  perform pg_temp.ok((select deleted_at is not null and photo_path is null from public.chat_messages where id = m.id),
+                     'M7 deleting removes the content');
+  perform pg_temp.as_admin();
+end $$;
+
 -- demo household is labelled and separate
 do $$
 declare d uuid;

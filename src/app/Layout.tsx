@@ -1,7 +1,7 @@
 import clsx from 'clsx'
-import { Ban, CalendarDays, CalendarPlus, CheckSquare, Dog, HandHelping, Home, ListPlus, Plus } from 'lucide-react'
+import { Ban, Briefcase, CalendarDays, CalendarPlus, CheckSquare, Dog, HandHelping, Home, ListPlus, Plus } from 'lucide-react'
 import { useState } from 'react'
-import { NavLink, Outlet } from 'react-router'
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router'
 import { useHH } from './household'
 import { IconTile, Sheet } from '../components/ui'
 import { TaskFormSheet } from '../components/tasks'
@@ -23,15 +23,18 @@ export default function Layout() {
   const pet = pets[0]
   const [sheet, setSheet] = useState<SheetKind>(null)
   const close = () => setSheet(null)
+  const nav = useNavigate()
+  // an open chat uses the bottom of the screen for typing
+  const hideNav = /^\/chat\/./.test(useLocation().pathname)
 
   return (
     <div className="mx-auto min-h-dvh max-w-md">
-      <main className="safe-top px-5 pb-32">
+      <main className={clsx('safe-top px-5', hideNav ? 'pb-4' : 'pb-32')}>
         <Outlet />
       </main>
 
       {/* floating tab bar */}
-      <nav className="safe-bottom fixed inset-x-0 bottom-0 z-40 px-4 pb-3" aria-label="Main">
+      {!hideNav && <nav className="safe-bottom fixed inset-x-0 bottom-0 z-40 px-4 pb-3" aria-label="Main">
         <div className="glass mx-auto flex h-[68px] max-w-sm items-center justify-around rounded-full px-2 shadow-[0_8px_30px_rgb(0_0_0/0.08)]">
           {TABS.map((t, i) => t === null ? (
             <button key={i} onClick={() => setSheet('menu')} aria-label="Add"
@@ -46,7 +49,7 @@ export default function Layout() {
             </NavLink>
           ))}
         </div>
-      </nav>
+      </nav>}
 
       <Sheet open={sheet === 'menu'} onClose={close} title="Add">
         <div className="grid grid-cols-3 gap-2.5">
@@ -54,7 +57,8 @@ export default function Layout() {
           <IconTile icon={<HandHelping />} label="Ask for help" onClick={() => setSheet('help')} />
           {pet && <IconTile icon={<Dog />} label="Potty break" onClick={() => setSheet('potty')} />}
           <IconTile icon={<CalendarPlus />} label="Event" onClick={() => setSheet('event')} />
-          <IconTile icon={<Ban />} label="Block time" onClick={() => setSheet('block')} />
+          <IconTile icon={<Briefcase />} label="Work schedule" sub="Every week" onClick={() => { close(); nav('/schedule') }} />
+          <IconTile icon={<Ban />} label="Time off" sub="One time" onClick={() => setSheet('block')} />
         </div>
       </Sheet>
       <TaskFormSheet open={sheet === 'task'} onClose={close} />

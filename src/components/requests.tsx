@@ -13,6 +13,7 @@ import type { SeriesRequest, Task, TaskRequest, TaskSeries } from '../lib/types'
 import { KIND_META } from './tasks'
 import { daysLabel, routineLabel, SERIES_KEYS } from './routines'
 import { Avatar, Button } from './ui'
+import { CheckInCard, useMyCheckins } from './checkin'
 
 /** Something someone asked me to do that is waiting for my yes or no. */
 export type Ask =
@@ -173,25 +174,33 @@ const LATER_KEY = 'homebase.asks.later'
  */
 export function AskPopup() {
   const asks = useMyAsks()
+  const checkins = useMyCheckins()
   const [later, setLater] = useState<string[]>(() => JSON.parse(sessionStorage.getItem(LATER_KEY) ?? '[]'))
   const nav = useNavigate()
-  const queue = asks.filter((a) => !later.includes(a.id))
-  const ask = queue[0]
-  if (!ask) return null
+  // requests first (someone is waiting on you), then "Did you finish?"
+  const items = [
+    ...asks.map((a) => ({ id: a.id, ask: a as Ask | null, task: null as Task | null })),
+    ...checkins.map((t) => ({ id: 'chk:' + t.id, ask: null, task: t })),
+  ]
+  const queue = items.filter((i) => !later.includes(i.id))
+  const item = queue[0]
+  if (!item) return null
   const snooze = () => {
-    const next = [...later, ask.id]
+    const next = [...later, item.id]
     sessionStorage.setItem(LATER_KEY, JSON.stringify(next)); setLater(next)
   }
-  const link = ask.type === 'task' ? `/tasks/${ask.task.id}?details=1` : `/routines/${ask.series.id}?details=1`
+  const ask = item.ask
+  const link = ask ? (ask.type === 'task' ? `/tasks/${ask.task.id}?details=1` : `/routines/${ask.series.id}?details=1`) : ''
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center" role="dialog" aria-modal="true" aria-label="Request waiting for you">
+    <div className="fixed inset-0 z-50 flex items-end justify-center" role="dialog" aria-modal="true" aria-label={ask ? 'Request waiting for you' : 'Did you finish?'}>
       <div className="fade-in absolute inset-0 bg-black/45 backdrop-blur-[4px]" />
       <div className="sheet-in relative max-h-[94dvh] w-full max-w-md overflow-y-auto rounded-t-[32px] bg-surface-solid px-6 pb-6 pt-4 ring-1 ring-line">
         <div className="mb-3 flex items-center justify-between text-sm">
           <span className="font-medium text-muted">{queue.length > 1 ? `1 of ${queue.length} waiting for you` : 'Waiting for you'}</span>
           <button onClick={snooze} className="rounded-full px-3 py-1.5 font-medium text-muted hover:bg-soft">Later</button>
         </div>
-        <AskCard key={ask.id} ask={ask} onDetails={() => { snooze(); nav(link) }} />
+        {ask ? <AskCard key={ask.id} ask={ask} onDetails={() => { snooze(); nav(link) }} />
+          : <CheckInCard key={item.id} task={item.task!} onAnswered={(a) => { if (a !== 'done') snooze() }} />}
       </div>
     </div>
   )

@@ -16,3 +16,9 @@ export const supabase = createClient(url ?? 'http://localhost', key ?? 'missing'
 
 export const VAPID_PUBLIC_KEY = import.meta.env.VITE_VAPID_PUBLIC_KEY as string | undefined
 export const IS_DEMO_BUILD = import.meta.env.MODE !== 'production'
+
+/** Service worker URL. It carries the public API address and publishable key so the worker can
+ *  send a notification's "I'm done" tap without opening the app (both are public values). */
+export const SW_URL = url && key
+  ? `/sw.js?api=${encodeURIComponent(url)}&key=${encodeURIComponent(key)}`
+  : '/sw.js'

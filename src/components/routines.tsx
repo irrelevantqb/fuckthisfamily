@@ -176,7 +176,7 @@ export function TakeDaysSheet({ open, onClose, series }: { open: boolean; onClos
 }
 
 /** The person responsible for one day asks for help: just this day, or from now on. */
-export function NeedHelpSheet({ open, onClose, task, series }: { open: boolean; onClose: () => void; task: Task; series?: TaskSeries }) {
+export function NeedHelpSheet({ open, onClose, task, series, onSent }: { open: boolean; onClose: () => void; task: Task; series?: TaskSeries; onSent?: () => void }) {
   const { me, tz } = useHH()
   const qc = useQueryClient()
   const myDays = series ? scheduleDays(series).filter((d) => ownerForDay(series, d) === me?.id) : []
@@ -200,7 +200,7 @@ export function NeedHelpSheet({ open, onClose, task, series }: { open: boolean; 
       SERIES_KEYS.forEach((k) => qc.invalidateQueries({ queryKey: [k] }))
       toast.success(always ? 'Asked — nothing changes until they accept'
         : member ? 'Asked — it stays yours until they say yes' : 'Asked everyone — it stays yours until someone says yes')
-      setMsg(''); onClose()
+      setMsg(''); onClose(); onSent?.()
     } catch (e) { toast.error(errorMessage(e)) } finally { setBusy(false) }
   }
   return (

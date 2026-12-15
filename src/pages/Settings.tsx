@@ -1,11 +1,13 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Bell, Check, ChevronRight, Copy, Dog, Home, Link2, LogOut, Moon, Shield, Smartphone, UserPlus, UserRound, Users } from 'lucide-react'
+import { Bell, Briefcase, CalendarClock, Check, ChevronRight, Copy, Home, Link2, LogOut, MessageCircle, Moon, Shield, Smartphone, UserPlus, UserRound, Users } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link, Route, Routes, useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { useHH } from '../app/household'
 import { Avatar, Badge, Button, Card, Field, List, ListRow, PageHeader, SectionTitle, Sheet, ThemePicker, Toggle } from '../components/ui'
 import { PetSheet } from './Dog'
+import { PhotoPicker } from '../components/photo'
+import { useOpenChat } from './Chat'
 import { supabase } from '../lib/supabase'
 import { errorMessage, must, showError } from '../lib/errors'
 import { COLORS } from '../lib/colors'
@@ -43,7 +45,8 @@ function Menu() {
       </div>
       <SectionTitle>Family</SectionTitle>
       <List>
-        <ListRow to="/settings/profile" icon={<UserRound />} label="My profile" sub="Name and color" />
+        <ListRow to="/settings/profile" icon={<UserRound />} label="My profile" sub="Photo, name and color" />
+        <ListRow to="/schedule" icon={<Briefcase />} label="My schedule" sub="Work, school — your weekly hours" />
         <ListRow to="/settings/family" icon={<Users />} label="Family" sub="Members, kids, invites, pets" />
         <ListRow to="/settings/household" icon={<Home />} label="Household" sub={isAdmin ? 'Time zone, potty timer, reminders' : 'View household settings'} />
       </List>
@@ -84,6 +87,8 @@ function Profile() {
   const [name, setName] = useState(me?.display_name ?? '')
   const [color, setColor] = useState(me?.color ?? COLORS[0])
   const [busy, setBusy] = useState(false)
+  // the family list may load after this page opens
+  useEffect(() => { if (me) { setName((n) => n || me.display_name); setColor(me.color) } }, [me?.id]) // eslint-disable-line react-hooks/exhaustive-deps
   async function save() {
     setBusy(true)
     try {
@@ -96,6 +101,7 @@ function Profile() {
     <div>
       <Back title="My profile" />
       <Card>
+        {me && <PhotoPicker member={me} />}
         <Field label="Name"><input className="input" value={name} onChange={(e) => setName(e.target.value)} /></Field>
         <Field label="Your color" hint="Used for your events and tasks everywhere in Homebase.">
           <div className="flex flex-wrap gap-2">{COLORS.map((c) => <button key={c} type="button" aria-label={`Color ${c}`} onClick={() => setColor(c)} className={`h-10 w-10 rounded-full ring-offset-2 ring-offset-canvas ${color === c ? 'ring-2 ring-accent' : ''}`} style={{ background: c }} />)}</div>
@@ -124,6 +130,7 @@ function Family() {
   async function setRole(m: Member, role: 'admin' | 'adult') {
     try { must(await supabase.from('household_members').update({ role }).eq('id', m.id).select()); qc.invalidateQueries({ queryKey: ['members'] }); toast.success('Role updated') } catch (e) { showError(e) }
   }
+  const openChat = useOpenChat()
   const openInvites = (invites.data ?? []).filter((i) => !i.revoked_at && !i.accepted_at && i.expires_at > new Date().toISOString())
 
   return (
@@ -139,6 +146,8 @@ function Family() {
               <div className="font-semibold">{m.display_name}{m.id === me?.id && <span className="muted"> (you)</span>}</div>
               <div className="muted text-xs">{m.role === 'admin' ? 'Administrator' : 'Adult'}{!m.user_id && ' · hasn’t joined yet'}</div>
             </div>
+            <Link to={m.id === me?.id ? '/schedule' : `/schedule/${m.id}`} aria-label={`${m.display_name}’s schedule`} className="rounded-full p-2 text-muted"><CalendarClock className="h-[18px] w-[18px]" /></Link>
+            {m.user_id && m.id !== me?.id && me?.user_id && <button aria-label={`Message ${m.display_name}`} onClick={() => openChat(m.id)} className="rounded-full p-2 text-muted"><MessageCircle className="h-[18px] w-[18px]" /></button>}
             {isAdmin && m.id !== me?.id && (
               <div className="flex gap-1">
                 {!m.user_id && <Button size="sm" variant="soft" onClick={() => setSheet({ kind: 'invite', member: m })}>Invite</Button>}
@@ -160,6 +169,8 @@ function Family() {
               <Avatar member={m} size={36} />
               <div className="min-w-0 flex-1"><div className="font-semibold">{m.display_name}</div><div className="muted truncate text-xs">{[m.user_id && 'Has a login', m.school, m.grade, m.dismissal_time && `out at ${m.dismissal_time.slice(0, 5)}`].filter(Boolean).join(' · ') || 'Tap to add school details'}</div></div>
             </button>
+            <Link to={`/schedule/${m.id}`} aria-label={`${m.display_name}’s schedule`} className="rounded-full p-2 text-muted"><CalendarClock className="h-[18px] w-[18px]" /></Link>
+            {m.user_id && me?.user_id && <button aria-label={`Message ${m.display_name}`} onClick={() => openChat(m.id)} className="rounded-full p-2 text-muted"><MessageCircle className="h-[18px] w-[18px]" /></button>}
             {isAdmin && !m.user_id
               ? <Button size="sm" variant="soft" onClick={() => setSheet({ kind: 'invite', member: m })}>Give login</Button>
               : <ChevronRight className="h-4 w-4 text-muted" />}
@@ -172,7 +183,7 @@ function Family() {
         {pets.length === 0 && <p className="muted p-4 text-sm">No pets yet.</p>}
         {pets.map((p) => (
           <button key={p.id} onClick={() => setSheet({ kind: 'pet', pet: p })} className="flex min-h-14 w-full items-center gap-3 px-4 py-2 text-left">
-            <Dog className="h-6 w-6 text-ink" /><div className="flex-1"><div className="font-semibold">{p.name}</div><div className="muted text-xs">{p.breed}</div></div><ChevronRight className="h-4 w-4 text-muted" />
+            <Avatar member={{ display_name: p.name, color: '#71717A' }} photo={p.photo_url} size={36} /><div className="flex-1"><div className="font-semibold">{p.name}</div><div className="muted text-xs">{p.breed}</div></div><ChevronRight className="h-4 w-4 text-muted" />
           </button>
         ))}
       </div>
@@ -224,6 +235,7 @@ function MemberSheet({ open, onClose, member, childOnly }: { open: boolean; onCl
     <Sheet open={open} onClose={onClose} title={member ? `Edit ${member.display_name}` : childOnly ? 'Add a child' : 'Add an adult'} footer={
       <div className="flex gap-2">{member && isAdmin && <Button variant="ghost" className="text-red-600" onClick={remove}>Remove</Button>}<Button className="flex-1" onClick={save} loading={busy} disabled={!f.name.trim()}>Save</Button></div>
     }>
+      {member && <PhotoPicker member={member} />}
       <Field label="Name"><input className="input" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
       <Field label="Color"><div className="flex flex-wrap gap-2">{COLORS.map((c) => <button key={c} type="button" aria-label={`Color ${c}`} onClick={() => setF({ ...f, color: c })} className={`h-9 w-9 rounded-full ring-offset-2 ${f.color === c ? 'ring-2 ring-line' : ''}`} style={{ background: c }} />)}</div></Field>
       {(childOnly || member?.kind === 'child') && (
@@ -233,7 +245,7 @@ function MemberSheet({ open, onClose, member, childOnly }: { open: boolean; onCl
             <Field label="Grade"><input className="input" value={f.grade} onChange={(e) => setF({ ...f, grade: e.target.value })} /></Field>
           </div>
           <Field label="Usual dismissal time"><input type="time" className="input" value={f.dismissal} onChange={(e) => setF({ ...f, dismissal: e.target.value })} /></Field>
-          <p className="muted -mt-1 mb-3 text-xs">Add their school hours and activities as a weekly schedule in Calendar → Availability.</p>
+          {member && <Link to={`/schedule/${member.id}`} className="-mt-1 mb-3 block text-sm font-semibold">Set school hours and activities →</Link>}
         </>
       )}
       <Field label="Notes (allergies, pickup instructions…)"><textarea className="input min-h-16" value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></Field>
@@ -374,7 +386,7 @@ function Notifications() {
   async function showPreview(kind: string) {
     try { const rows = must(await supabase.rpc('preview_briefing', { p_household: hid, p_kind: kind })) as { title: string; body: string }[]; setPreview(rows[0]) } catch (e) { showError(e) }
   }
-  const prefs = p ?? { member_id: me?.id ?? '', household_id: hid, push_enabled: true, quiet_start: '22:00', quiet_end: '07:00', morning_enabled: true, morning_time: '07:00', evening_enabled: true, evening_time: '20:00', task_reminders: true, dog_reminders: true, escalations: true }
+  const prefs = p ?? { member_id: me?.id ?? '', household_id: hid, push_enabled: true, quiet_start: '22:00', quiet_end: '07:00', morning_enabled: true, morning_time: '07:00', evening_enabled: true, evening_time: '20:00', task_reminders: true, dog_reminders: true, escalations: true, chat: true }
 
   return (
     <div>
@@ -402,9 +414,10 @@ function Notifications() {
       <SectionTitle>What to send me</SectionTitle>
       <Card className="divide-y divide-line py-1">
         <Toggle checked={prefs.push_enabled} onChange={(v) => save({ ...prefs, push_enabled: v })} label="Push notifications" description="Off = in-app only, on every device" />
-        <Toggle checked={prefs.task_reminders} onChange={(v) => save({ ...prefs, task_reminders: v })} label="My task reminders" description="Before tasks I’m responsible for, and overdue alerts" />
+        <Toggle checked={prefs.task_reminders} onChange={(v) => save({ ...prefs, task_reminders: v })} label="My task reminders" description="Before my tasks, and “Did you finish?” after" />
         <Toggle checked={prefs.escalations} onChange={(v) => save({ ...prefs, escalations: v })} label="Tasks nobody has taken" description="Only when I’m free or was asked" />
         <Toggle checked={prefs.dog_reminders} onChange={(v) => save({ ...prefs, dog_reminders: v })} label="Dog potty reminders" />
+        <Toggle checked={prefs.chat ?? true} onChange={(v) => save({ ...prefs, chat: v })} label="Chat messages" description="Family chat and 1-on-1 messages" />
       </Card>
 
       <SectionTitle>Quiet hours</SectionTitle>

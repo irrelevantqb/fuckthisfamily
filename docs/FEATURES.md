@@ -39,7 +39,7 @@
 ## 🗓️ Planned
 - **Phase 2:** Ask AI (Gemini Flash-Lite) for natural-language task creation and summaries;
   Google Calendar sync (the schema already has `source`/`external_id` on events).
-- **Phase 3:** Family chat, shopping lists, household memory/notes.
+- **Phase 3:** Shopping lists, household memory/notes. (Family chat is done, without AI.)
 
 ## Routines (repeating tasks with one responsible person)
 - Any repeating task (every day, Mon–Fri, picked days) is a **routine** with one responsible person: you, anyone in the family with their own login (adults and kids), or no one yet.
@@ -55,3 +55,26 @@
 ## Answering requests
 - Tapping a request notification opens a focused screen with the task, who asked, their message, and big **Accept** / **Decline** buttons. Decline takes an optional reason.
 - On Home, anything waiting for your answer pops up front, soonest first, with a red "Starts in …" badge when it's under 3 hours away. **Later** hides it until the app is reopened; it still shows under *Needs you*.
+
+## Weekly schedule (work, school)
+- **My schedule** (Settings, the + button → Work schedule, or Home's "Next: Work" row) shows your week Mon–Sun with your shifts drawn in.
+- Add a shift with presets (Work, School, Practice, Gym), days (Mon–Fri / Weekends / Every day shortcuts), hours, and whether you **can't help** or are **busy but reachable**.
+- **Overnight shifts** work: 10 PM–6 AM ends the next morning.
+- **Change a day**: a day off, or different hours for one date. Every other week stays the same. **Time off** is a one-time block.
+- You edit your own; adults edit kids' (and people without a login); admins edit anyone's. Everyone can view.
+- Home shows "At work · until 5 PM" or your next shift. "Ask for help" and suggestions treat the shift as unavailable.
+
+## "Did you finish?" check-ins
+- When a task you own reaches its end time, you get **Did you finish …?** instead of a plain "Overdue" ping.
+- Tapping it opens a one-tap screen: **Yes, I'm done** · **Not yet** (asks again in 15 min) · **Need help** (ask one person or everyone to cover).
+- Unanswered check-ins also wait in the Home pop-up.
+- On **Android and computers**, the notification itself has **I'm done** / **Need help** buttons. "I'm done" completes the task without opening the app, using a random one-time code that expires in 24 hours.
+- **iPhone**: Apple doesn't show buttons on web-app notifications, so a tap opens the one-tap screen. A lock-screen "Live Activity" (the Google Maps style) needs a native iOS app.
+
+## Photos
+- Profile photos for yourself (Settings → My profile), kids (Settings → Family → the child) and pets (the pet's sheet). Photos are shrunk on the phone and stored privately; only your family can see them.
+
+## Chat
+- One **family chat** (everyone with a login, kids included once they have one) plus **1-on-1 chats** (Settings → Family → message icon, or Chat → new message).
+- Text and photos, live updates, unread badge on Home, push notifications (turn off in Settings → Notifications → Chat messages).
+- Only the people in a chat can read it or its photos. You can delete your own messages. No AI.

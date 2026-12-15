@@ -98,9 +98,17 @@ export interface NotificationRow {
 export interface NotificationPrefs {
   member_id: string; household_id: string; push_enabled: boolean; quiet_start: string | null; quiet_end: string | null
   morning_enabled: boolean; morning_time: string; evening_enabled: boolean; evening_time: string
-  task_reminders: boolean; dog_reminders: boolean; escalations: boolean
+  task_reminders: boolean; dog_reminders: boolean; escalations: boolean; chat: boolean
 }
 export interface Invitation {
   id: string; role: Role; invited_name: string | null; member_id: string | null; expires_at: string
   revoked_at: string | null; accepted_at: string | null; created_at: string
+}
+export interface ChatOverview {
+  thread_id: string; kind: 'family' | 'direct'; other_member_id: string | null; last_message_at: string | null
+  last_body: string | null; last_has_photo: boolean; last_author_member_id: string | null; unread: number
+}
+export interface ChatMessage {
+  id: number; thread_id: string; household_id: string; author_member_id: string | null; body: string
+  photo_path: string | null; created_at: string; deleted_at: string | null
 }

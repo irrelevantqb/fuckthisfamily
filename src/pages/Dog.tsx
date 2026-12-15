@@ -1,3 +1,4 @@
+import { PhotoPicker } from '../components/photo'
 import clsx from 'clsx'
 import { format } from 'date-fns'
 import { Clock, HandHelping, Plus, Settings2, Trash2 } from 'lucide-react'
@@ -40,7 +41,10 @@ export default function DogPage() {
   return (
     <div>
       <PageHeader title={pet.name} subtitle={[pet.breed, 'Dog care'].filter(Boolean).join(' · ')}
-        action={isAdmin && <IconButton to="/settings/household" label="Potty interval settings"><Settings2 /></IconButton>} />
+        action={<div className="flex items-center gap-2">
+          {isAdmin && <IconButton to="/settings/household" label="Potty interval settings"><Settings2 /></IconButton>}
+          {pet.photo_url && <Avatar member={{ display_name: pet.name, color: '#71717A' }} photo={pet.photo_url} size={52} />}
+        </div>} />
       {pets.length > 1 && <div className="mb-3 flex gap-2">{pets.map((p) => <Chip key={p.id} active={p.id === pet.id} onClick={() => setPetId(p.id)}>{p.name}</Chip>)}</div>}
       <PetView pet={pet} />
     </div>
@@ -230,6 +234,7 @@ export function PetSheet({ open, onClose, pet }: { open: boolean; onClose: () =>
   }
   return (
     <Sheet open={open} onClose={onClose} title={pet ? `Edit ${pet.name}` : 'Add your dog'} footer={<Button className="w-full" onClick={save} loading={busy} disabled={!f.name.trim()}>Save</Button>}>
+      {pet && <PhotoPicker pet={pet} />}
       <Field label="Name"><input className="input" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
       <div className="grid grid-cols-2 gap-3">
         <Field label="Breed"><input className="input" value={f.breed} onChange={(e) => setF({ ...f, breed: e.target.value })} /></Field>

@@ -15,7 +15,27 @@ type Row = {
   p256dh: string;
   auth: string;
   subscription_id: string;
+  action_token: string | null;
 };
+
+// What the phone shows. Check-ins get "I'm done" / "Need help" buttons (Android and computers;
+// iPhone web apps don't show buttons, so a tap opens the one-tap screen instead).
+function payload(s: Row, id: number) {
+  const base = { title: s.title, body: s.body ?? "", url: s.url ?? "/", id, kind: s.kind };
+  if (s.kind === "chat_message") {
+    // one notification per chat: newer messages replace older ones
+    return { ...base, tag: `chat-${s.url ?? ""}`, renotify: true };
+  }
+  if (s.kind === "task_checkin" && s.action_token) {
+    return {
+      ...base,
+      tag: `${s.kind}-${id}`,
+      token: s.action_token,
+      actions: [{ action: "done", title: "I'm done" }, { action: "help", title: "Need help" }],
+    };
+  }
+  return { ...base, tag: `${s.kind}-${id}` };
+}
 
 function serviceKey(): string {
   const legacy = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
@@ -72,8 +92,8 @@ Deno.serve(async (req) => {
       try {
         await webpush.sendNotification(
           { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
-          JSON.stringify({ title: s.title, body: s.body ?? "", url: s.url ?? "/", tag: `${s.kind}-${id}`, id }),
-          { TTL: 60 * 60, urgency: s.kind === "escalation" || s.kind.startsWith("potty") ? "high" : "normal" },
+          JSON.stringify(payload(s, id)),
+          { TTL: 60 * 60, urgency: s.kind === "escalation" || s.kind === "task_checkin" || s.kind.startsWith("potty") ? "high" : "normal" },
         );
         delivered = true;
         await supabase.from("push_subscriptions")
