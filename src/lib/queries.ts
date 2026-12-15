@@ -4,7 +4,7 @@ import { supabase } from './supabase'
 import { must, showError } from './errors'
 import type {
   AvailabilityBlock, CalendarEvent, Commitment, DogLog, NotificationRow, PetStatus, RecurringSchedule,
-  ScheduleException, Suggestion, Task, TaskRequest,
+  ScheduleException, SeriesRequest, Suggestion, Task, TaskRequest, TaskSeries,
 } from './types'
 
 const OPEN = '(unassigned,requested,accepted,in_progress,declined,overdue)'
@@ -28,6 +28,24 @@ export function useOpenRequests(hid: string | undefined) {
     enabled: !!hid,
     queryFn: async () => must(await supabase.from('task_requests').select('*').eq('household_id', hid!)
       .in('status', ['pending', 'question', 'countered']).order('created_at')) as TaskRequest[],
+  })
+}
+
+export function useSeries(hid: string | undefined) {
+  return useQuery({
+    queryKey: ['series', hid],
+    enabled: !!hid,
+    queryFn: async () => must(await supabase.from('task_series').select('*').eq('household_id', hid!)
+      .eq('active', true).order('start_time')) as TaskSeries[],
+  })
+}
+
+export function useSeriesRequests(hid: string | undefined) {
+  return useQuery({
+    queryKey: ['series-requests', hid],
+    enabled: !!hid,
+    queryFn: async () => must(await supabase.from('series_requests').select('*').eq('household_id', hid!)
+      .eq('status', 'pending').order('created_at')) as SeriesRequest[],
   })
 }
 
@@ -132,7 +150,7 @@ export function useRpc<A extends Record<string, unknown>, R = unknown>(fn: strin
   return useMutation({
     mutationFn: async (args: A) => must(await supabase.rpc(fn, args)) as R,
     onSuccess: (r) => {
-      for (const k of opts.invalidate ?? ['tasks', 'task', 'requests', 'activity', 'busy', 'suggest']) qc.invalidateQueries({ queryKey: [k] })
+      for (const k of opts.invalidate ?? ['tasks', 'task', 'requests', 'activity', 'busy', 'suggest', 'series', 'series-requests']) qc.invalidateQueries({ queryKey: [k] })
       if (opts.success) toast.success(typeof opts.success === 'function' ? opts.success(r) : opts.success)
     },
     onError: (e) => showError(e),

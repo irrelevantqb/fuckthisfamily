@@ -2,14 +2,16 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import clsx from 'clsx'
 import { Check, CheckCircle2, ChevronLeft, Clock, FileText, HelpCircle, MapPin, MoreHorizontal, Paperclip, Pencil, Play, Repeat, Send, Trash2, Undo2, UserRound, X } from 'lucide-react'
 import { useRef, useState } from 'react'
-import { useNavigate, useParams } from 'react-router'
+import { useNavigate, useParams, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 import { useHH } from '../app/household'
 import { Avatar, Badge, Button, Empty, Field, IconButton, List, ListRow, SectionTitle, Sheet, Spinner, StatusBadge, Tabs } from '../components/ui'
 import { AvailabilityPanel, KIND_META, TimePickerSheet } from '../components/tasks'
 import { supabase } from '../lib/supabase'
 import { errorMessage, isConflict, must, showError } from '../lib/errors'
-import { useRpc } from '../lib/queries'
+import { useRpc, useSeries } from '../lib/queries'
+import { NeedHelpSheet, routineLabel } from '../components/routines'
+import { AskCard } from '../components/requests'
 import { repeatLabel } from '../lib/recurrence'
 import { durationLabel, fmtWhen, isoToLocalParts, localToIso } from '../lib/time'
 import type { Attachment, Priority, Task, TaskActivity, TaskComment, TaskRequest } from '../lib/types'
@@ -19,7 +21,9 @@ const ACTION_TEXT: Record<string, string> = {
   transfer_requested: 'asked to hand it over to', transfer_accepted: 'took over the task', transfer_declined: 'declined the handover',
   completed: 'marked it done', cancelled: 'cancelled the task', reopened: 'reopened the task', edited: 'edited',
   started: 'started', unassigned: 'put it back up for grabs', asked_question: 'asked a question', suggested_time: 'suggested another time',
-  request_cancelled: 'withdrew the request', overdue: 'Task became overdue', time_changed_and_accepted: 'accepted the suggested time',
+  request_cancelled: 'withdrew the request', help_requested: 'asked everyone for help', help_withdrawn: 'no longer needs help',
+  cover_requested: 'asked for cover from', covered: 'is covering this day', cover_declined: 'can’t cover this day',
+  owner_changed: 'is now responsible', overdue: 'Task became overdue', time_changed_and_accepted: 'accepted the suggested time',
 }
 
 export default function TaskDetailPage() {
@@ -27,8 +31,10 @@ export default function TaskDetailPage() {
   const { hid, tz, me, memberById, isAdmin, pets } = useHH()
   const nav = useNavigate()
   const qc = useQueryClient()
-  const [sheet, setSheet] = useState<null | 'ask' | 'transfer' | 'edit' | 'decline' | 'question' | 'counter' | 'more'>(null)
+  const [sheet, setSheet] = useState<null | 'ask' | 'transfer' | 'edit' | 'decline' | 'question' | 'counter' | 'more' | 'help'>(null)
   const [tab, setTab] = useState<'details' | 'chat' | 'history'>('details')
+  const [params] = useSearchParams()
+  const [showDetails, setShowDetails] = useState(params.get('details') === '1')
   const [comment, setComment] = useState('')
   const fileRef = useRef<HTMLInputElement>(null)
   const [uploading, setUploading] = useState(false)
@@ -49,6 +55,9 @@ export default function TaskDetailPage() {
   const unassign = useRpc('unassign_task', { success: 'Back in the open pool — the family can see it needs someone', invalidate: inv })
   const cancelReq = useRpc('cancel_task_request', { success: 'Request withdrawn', invalidate: inv })
   const acceptCounter = useRpc('accept_counter_proposal', { success: 'New time confirmed', invalidate: inv })
+  const cover = useRpc('claim_task', { success: 'Thanks — you’re covering this day', invalidate: inv })
+  const noHelp = useRpc('cancel_help_request', { success: 'Okay — no longer asking for help', invalidate: inv })
+  const { data: seriesList } = useSeries(hid)
 
   if (taskQ.isLoading) return <Spinner />
   const t = taskQ.data
@@ -65,6 +74,9 @@ export default function TaskDetailPage() {
   const mine = t.assignee_member_id === me?.id
   const canCancel = t.created_by_member_id === me?.id || isAdmin || mine
   const Icon = KIND_META[t.kind].icon
+  const series = t.series_id ? seriesList?.find((x) => x.id === t.series_id) : undefined
+  const seriesOwner = memberById(series?.owner_member_id)
+  const covering = !!series && !!t.assignee_member_id && t.assignee_member_id !== series.owner_member_id
   const end = t.due_at ? new Date(+new Date(t.due_at) + t.duration_min * 60000).toISOString() : null
 
   async function sendComment() {
@@ -105,6 +117,17 @@ export default function TaskDetailPage() {
     catch (e) { showError(e) }
   }
 
+  // opened from a request (notification, Home): just the question, big Accept / Decline
+  if (myReq?.status === 'pending' && !showDetails) {
+    return (
+      <div className="pb-8">
+        <div className="flex items-center pb-2 pt-3"><IconButton label="Back" onClick={() => nav(-1)}><ChevronLeft /></IconButton></div>
+        <AskCard ask={{ type: 'task', id: myReq.id, req: myReq, task: t, at: t.due_at }}
+          onAnswered={() => setShowDetails(true)} onDetails={() => setShowDetails(true)} />
+      </div>
+    )
+  }
+
   const more: { label: string; icon: React.ReactNode; run: () => void; danger?: boolean }[] = []
   if (myReq) {
     more.push({ label: 'Ask a question', icon: <HelpCircle />, run: () => setSheet('question') })
@@ -114,7 +137,8 @@ export default function TaskDetailPage() {
     more.push({ label: 'Edit task', icon: <Pencil />, run: () => setSheet('edit') })
     if (!t.assignee_member_id && !myReq) more.push({ label: 'Ask someone', icon: <UserRound />, run: () => setSheet('ask') })
     if (mine && t.status === 'accepted') more.push({ label: 'Start now', icon: <Play />, run: () => start.mutate({ p_task: id }) })
-    if (t.assignee_member_id) more.push({ label: 'Hand over', icon: <Repeat />, run: () => setSheet('transfer') })
+    if (series && mine) more.push({ label: 'Need help?', icon: <HelpCircle />, run: () => setSheet('help') })
+    else if (t.assignee_member_id) more.push({ label: 'Hand over', icon: <Repeat />, run: () => setSheet('transfer') })
     if (!t.assignee_member_id) more.push({ label: 'Already done', icon: <CheckCircle2 />, run: () => complete.mutate({ p_task: id }) })
     if (mine) more.push({ label: 'Give back', icon: <Undo2 />, run: () => { if (confirm('Give this task back? The family will see it needs someone.')) unassign.mutate({ p_task: id }) } })
     if (canCancel) more.push({ label: 'Cancel task', icon: <X />, danger: true, run: () => { const r = prompt('Cancel this task? Optional reason:'); if (r !== null) cancel.mutate({ p_task: id, p_reason: r || null }) } })
@@ -134,7 +158,7 @@ export default function TaskDetailPage() {
         <div className="mt-3 flex flex-wrap justify-center gap-1.5">
           <StatusBadge status={t.status} />
           {t.priority !== 'normal' && <Badge tone={t.priority === 'urgent' ? 'red' : t.priority === 'high' ? 'amber' : 'stone'}>{t.priority}</Badge>}
-          {t.recurrence && <Badge><Repeat className="h-3 w-3" />Repeats {repeatLabel(t.recurrence)}</Badge>}
+          {t.recurrence && !series && <Badge><Repeat className="h-3 w-3" />Repeats {repeatLabel(t.recurrence)}</Badge>}
         </div>
       </div>
 
@@ -144,8 +168,22 @@ export default function TaskDetailPage() {
         <div className="min-w-0 flex-1">
           <div className="text-sm text-muted">Responsible</div>
           <div className="text-[17px] font-semibold">{assignee ? (mine ? 'You' : assignee.display_name) : 'Nobody yet'}</div>
+          {covering && <div className="text-sm text-muted">Covering for {seriesOwner?.display_name ?? 'someone'} this day</div>}
         </div>
       </div>
+      {series && (
+        <List className="mt-2.5">
+          <ListRow to={`/routines/${series.id}`} icon={<Repeat />} label="Part of a routine"
+            sub={`${routineLabel(series)}${seriesOwner && series.owner_status === 'accepted' ? ` · ${series.owner_member_id === me?.id ? 'you’re' : seriesOwner.display_name + ' is'} responsible` : ''}`} />
+        </List>
+      )}
+      {t.help_wanted && active && (
+        <div className="card mt-2.5 flex items-center gap-3 py-4 text-sm">
+          <HelpCircle className="h-5 w-5 shrink-0" />
+          <span className="flex-1">{mine ? 'You asked everyone for help with this day. It’s still yours until someone says yes.' : `${assignee?.display_name ?? 'Someone'} needs help with this day.`}</span>
+          {mine && <button onClick={() => noHelp.mutate({ p_task: id })} className="text-xs font-medium text-muted">Withdraw</button>}
+        </div>
+      )}
 
       {openReqs.length > 0 && (
         <div className="mt-2.5 space-y-2.5">
@@ -155,7 +193,7 @@ export default function TaskDetailPage() {
               <div key={r.id} className="card py-4 text-sm">
                 <div className="flex items-center gap-2.5">
                   <Avatar member={who} size={26} />
-                  <span className="flex-1"><span className="font-medium">{who?.display_name}</span> <span className="text-muted">{r.kind === 'transfer' ? 'was asked to take over' : 'was asked'}{r.status === 'question' ? ' · has a question' : r.status === 'countered' ? ' · suggested another time' : ' · waiting'}</span></span>
+                  <span className="flex-1"><span className="font-medium">{who?.display_name}</span> <span className="text-muted">{r.kind === 'transfer' ? 'was asked to take over' : r.kind === 'cover' ? 'was asked to cover this day' : 'was asked'}{r.status === 'question' ? ' · has a question' : r.status === 'countered' ? ' · suggested another time' : ' · waiting'}</span></span>
                   {r.requested_member_id !== me?.id && <button onClick={() => cancelReq.mutate({ p_request: r.id })} className="text-xs font-medium text-muted">Withdraw</button>}
                 </div>
                 {r.message && <p className="mt-2 text-muted">“{r.message}”</p>}
@@ -176,7 +214,7 @@ export default function TaskDetailPage() {
       <div className="mt-5">
         {myReq ? (
           <>
-            <p className="mb-3 text-center text-sm text-muted">{memberById(myReq.requested_by_member_id)?.display_name ?? 'Someone'} asked you {myReq.kind === 'transfer' ? 'to take this over' : 'to do this'}</p>
+            <p className="mb-3 text-center text-sm text-muted">{memberById(myReq.requested_by_member_id)?.display_name ?? 'Someone'} asked you {myReq.kind === 'transfer' ? 'to take this over' : myReq.kind === 'cover' ? 'to cover this day — just this once' : 'to do this'}</p>
             <div className="grid grid-cols-2 gap-2.5">
               <Button size="lg" variant="secondary" onClick={() => setSheet('decline')}>Decline</Button>
               <Button size="lg" onClick={() => respond.mutate({ p_request: myReq.id, p_action: 'accept' }, { onSuccess: () => toast.success('Accepted — everyone can see you’ve got it') })} loading={respond.isPending}>Accept</Button>
@@ -184,6 +222,13 @@ export default function TaskDetailPage() {
           </>
         ) : !active ? (
           <Button size="lg" variant="secondary" className="w-full" onClick={() => reopen.mutate({ p_task: id })}>Reopen</Button>
+        ) : t.help_wanted && !mine && me?.user_id ? (
+          <Button size="lg" className="w-full" onClick={() => cover.mutate({ p_task: id })} loading={cover.isPending}>I’ll cover it</Button>
+        ) : mine && series && !t.help_wanted ? (
+          <div className="grid grid-cols-2 gap-2.5">
+            <Button size="lg" variant="secondary" onClick={() => setSheet('help')}>Need help?</Button>
+            <Button size="lg" onClick={() => complete.mutate({ p_task: id })} loading={complete.isPending}>Mark done</Button>
+          </div>
         ) : t.assignee_member_id ? (
           <Button size="lg" className="w-full" onClick={() => complete.mutate({ p_task: id })} loading={complete.isPending}>Mark done</Button>
         ) : (
@@ -296,6 +341,7 @@ export default function TaskDetailPage() {
         onSend={async (m) => { await respond.mutateAsync({ p_request: myReq!.id, p_action: 'question', p_message: m }); toast.success('Question sent') }} />
       {myReq && <TimePickerSheet open={sheet === 'counter'} onClose={() => setSheet(null)} initialIso={t.due_at} title="Suggest a different time"
         onPick={async (iso, m) => { await respond.mutateAsync({ p_request: myReq.id, p_action: 'counter', p_message: m || null, p_suggested_due_at: iso }); toast.success('Suggestion sent') }} />}
+      {active && <NeedHelpSheet open={sheet === 'help'} onClose={() => setSheet(null)} task={t} series={series} />}
       {active && <EditSheet open={sheet === 'edit'} task={t} onClose={() => setSheet(null)} />}
     </div>
   )

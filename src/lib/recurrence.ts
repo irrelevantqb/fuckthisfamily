@@ -55,3 +55,20 @@ export function repeatLabel(rec: Task['recurrence']): string | null {
   if (d.join() === '0,6') return 'Weekends'
   return d.length ? d.map((x) => names[x]).join(', ') : 'Weekly'
 }
+
+/**
+ * Lists show one row per routine: its next open day, plus any day that needs attention
+ * (overdue, in progress, or someone asked for help). The calendar still shows every day.
+ */
+export function collapseSeries<T extends { id: string; series_id: string | null; due_at: string | null; status: string; help_wanted?: boolean }>(tasks: T[]): T[] {
+  const seen = new Set<string>()
+  const sorted = [...tasks].sort((a, b) => ((a.due_at ?? '') > (b.due_at ?? '') ? 1 : -1))
+  const keep = new Set<string>()
+  for (const t of sorted) {
+    if (!t.series_id || t.help_wanted || t.status === 'overdue' || t.status === 'in_progress') { keep.add(t.id); continue }
+    if (['completed', 'cancelled'].includes(t.status)) { keep.add(t.id); continue }
+    if (seen.has(t.series_id)) continue
+    seen.add(t.series_id); keep.add(t.id)
+  }
+  return tasks.filter((t) => keep.has(t.id))
+}

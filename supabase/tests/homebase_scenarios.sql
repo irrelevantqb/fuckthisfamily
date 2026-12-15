@@ -314,18 +314,203 @@ begin
                       and kind in ('task_reminder', 'escalation')) = 0, 'T15 completing cancels future reminders');
 end $$;
 
--- recurring task spawns the next instance as a request (never a silent assignment)
+-- ---------------------------------------------------------------- Routines: one responsible person
+-- self-owned Mon–Fri routine: every weekday for two weeks is mine, accepted
 do $$
-declare h uuid := pg_temp.g('h'); t uuid; nxt public.tasks;
+declare h uuid := pg_temp.g('h'); t uuid; sid uuid; n int; bad int;
 begin
   perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a2');
   t := public.create_task(h, 'Take out trash', now() + interval '1 day', 10, 'chore',
-                          p_recurrence => '{"freq":"weekly","days":[2]}', p_mode => 'self');
+                          p_recurrence => '{"freq":"weekly","days":[1,2,3,4,5]}', p_mode => 'self');
+  select series_id into sid from public.tasks where id = t;
+  perform pg_temp.ok(sid is not null, 'R1 repeating task becomes a routine');
+  perform pg_temp.ok((select owner_member_id = pg_temp.g('dad') and owner_status = 'accepted'
+                      from public.task_series where id = sid), 'R1 picking yourself makes it yours right away');
+  select count(*), count(*) filter (where status <> 'accepted' or assignee_member_id <> pg_temp.g('dad')
+                                     or extract(isodow from due_at at time zone 'America/Los_Angeles') > 5)
+    into n, bad from public.tasks where series_id = sid;
+  perform pg_temp.ok(n between 9 and 11 and bad = 0, format('R1 ~10 weekdays created, all Dad''s (n=%s bad=%s)', n, bad));
+  -- completing one doesn't create duplicates; a missed day doesn't block later ones
   perform public.complete_task(t);
-  select * into nxt from public.tasks where series_id = t and id <> t;
-  perform pg_temp.ok(nxt.id is not null and nxt.status = 'requested' and nxt.assignee_member_id is null
-                     and extract(dow from nxt.due_at at time zone 'America/Los_Angeles') = 2,
-                     'recurring task: next Tuesday instance created and requested, not assigned');
+  perform pg_temp.as_admin();
+  update public.tasks set due_at = now() - interval '2 hours' where id = (
+    select id from public.tasks where series_id = sid and status = 'accepted' order by due_at limit 1);
+  perform internal.mark_overdue();
+  perform internal.materialize_all_series();
+  perform pg_temp.ok((select count(*) from public.tasks where series_id = sid and status = 'accepted' and due_at > now()) >= 8,
+                     'R1 missed day does not stop the following days');
+  perform pg_temp.ok((select count(*) from (select due_at from public.tasks where series_id = sid
+                      group by due_at having count(*) > 1) d) = 0, 'R1 no duplicate days');
+  perform pg_temp.s('trash_series', sid);
+end $$;
+
+-- asking someone else to be responsible: one request, accepted once
+do $$
+declare h uuid := pg_temp.g('h'); sid uuid; req uuid; n int;
+begin
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
+  sid := public.create_routine(h, 'Walk Biscuit', now() + interval '1 day', '{"freq":"daily"}'::jsonb,
+                               pg_temp.g('dad'), 20, 'dog_care', p_related_pet => pg_temp.g('pet'));
+  perform pg_temp.ok((select owner_status from public.task_series where id = sid) = 'pending',
+                     'R2 asking Dad leaves the routine pending');
+  perform pg_temp.ok((select bool_and(status = 'requested' and assignee_member_id is null)
+                      from public.tasks where series_id = sid), 'R2 days wait as requested until Dad answers');
+  select id into req from public.series_requests where series_id = sid and status = 'pending';
+  perform pg_temp.ok(req is not null and exists (select 1 from public.scheduled_notifications
+                     where target_member_id = pg_temp.g('dad') and kind = 'routine_request'),
+                     'R2 Dad gets one request notification');
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a3');
+  begin
+    perform public.respond_series_request(req, 'accept');
+    raise exception 'FAILED: Grandma answered Dad''s request';
+  exception when sqlstate '42501' then raise notice 'ok - R2 only the person asked can answer';
+  end;
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a2');
+  perform public.respond_series_request(req, 'accept');
+  perform pg_temp.ok((select owner_status from public.task_series where id = sid) = 'accepted', 'R2 Dad accepted once');
+  select count(*) into n from public.tasks where series_id = sid
+   and (status <> 'accepted' or assignee_member_id is distinct from pg_temp.g('dad'));
+  perform pg_temp.ok(n = 0, 'R2 every day is now Dad''s');
+  perform pg_temp.as_admin();
+  perform pg_temp.ok(exists (select 1 from public.scheduled_notifications where task_id in
+                     (select id from public.tasks where series_id = sid) and kind = 'task_reminder'
+                     and target_member_id = pg_temp.g('dad')), 'R2 Dad gets reminders for his days');
+  perform pg_temp.s('walk', sid);
+end $$;
+
+-- one-day help from a specific person: only that day moves
+do $$
+declare sid uuid := pg_temp.g('walk'); d1 uuid; d2 uuid; req uuid;
+begin
+  select id into d1 from public.tasks where series_id = sid order by due_at limit 1;
+  select id into d2 from public.tasks where series_id = sid order by due_at offset 1 limit 1;
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a2');
+  perform public.ask_for_cover(d1, pg_temp.g('gma'), 'Late meeting');
+  perform pg_temp.ok((select assignee_member_id from public.tasks where id = d1) = pg_temp.g('dad'),
+                     'R3 day stays Dad''s until someone says yes');
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a3');
+  select id into req from public.task_requests where task_id = d1 and kind = 'cover' and status = 'pending';
+  perform public.respond_task_request(req, 'accept');
+  perform pg_temp.ok((select assignee_member_id from public.tasks where id = d1) = pg_temp.g('gma'),
+                     'R3 Grandma covers that one day');
+  perform pg_temp.ok((select assignee_member_id from public.tasks where id = d2) = pg_temp.g('dad'),
+                     'R3 the next day is still Dad''s');
+  perform pg_temp.ok((select owner_member_id from public.task_series where id = sid) = pg_temp.g('dad'),
+                     'R3 Dad is still responsible for the routine');
+  -- declined cover leaves it with Dad
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a2');
+  perform public.ask_for_cover(d2, pg_temp.g('mom'));
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
+  select id into req from public.task_requests where task_id = d2 and kind = 'cover' and status = 'pending';
+  perform public.respond_task_request(req, 'decline');
+  perform pg_temp.ok((select assignee_member_id = pg_temp.g('dad') and status = 'accepted' from public.tasks where id = d2),
+                     'R3 declined cover keeps the day with Dad');
+  perform pg_temp.as_admin();
+  perform pg_temp.s('walk_d1', d1);
+  perform pg_temp.s('walk_d2', d2);
+end $$;
+
+-- one-day help from anyone: first yes takes it, Dad is told
+do $$
+declare sid uuid := pg_temp.g('walk'); d uuid := pg_temp.g('walk_d2');
+begin
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a2');
+  perform public.ask_for_cover(d);
+  perform pg_temp.ok((select help_wanted from public.tasks where id = d), 'R4 day is marked as needing help');
+  perform pg_temp.as_admin();
+  perform pg_temp.ok((select count(*) from public.scheduled_notifications where task_id = d and kind = 'help_wanted') = 2,
+                     'R4 Mom and Grandma are asked, not Dad');
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
+  perform public.claim_task(d);
+  perform pg_temp.ok((select assignee_member_id = pg_temp.g('mom') and not help_wanted from public.tasks where id = d),
+                     'R4 Mom covers it and the help flag clears');
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a3');
+  begin
+    perform public.claim_task(d);
+    raise exception 'FAILED: second person took a covered day';
+  exception when sqlstate '22023' then raise notice 'ok - R4 first yes wins';
+  end;
+  perform pg_temp.as_admin();
+  perform pg_temp.ok(exists (select 1 from public.scheduled_notifications where task_id = d
+                     and target_member_id = pg_temp.g('dad') and kind = 'task_accepted'), 'R4 Dad is told Mom is covering');
+end $$;
+
+-- handover from now on
+do $$
+declare sid uuid := pg_temp.g('walk'); req uuid; n int;
+begin
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a2');
+  perform public.request_series_owner(sid, pg_temp.g('mom'), 'New job hours');
+  perform pg_temp.ok((select owner_member_id from public.task_series where id = sid) = pg_temp.g('dad'),
+                     'R5 Dad stays responsible until Mom accepts');
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
+  select id into req from public.series_requests where series_id = sid and status = 'pending' and kind = 'handover';
+  perform public.respond_series_request(req, 'accept');
+  perform pg_temp.ok((select owner_member_id from public.task_series where id = sid) = pg_temp.g('mom'),
+                     'R5 Mom is now responsible');
+  select count(*) into n from public.tasks where series_id = sid and due_at > now()
+     and status not in ('completed', 'cancelled') and id <> pg_temp.g('walk_d1')
+     and assignee_member_id is distinct from pg_temp.g('mom');
+  perform pg_temp.ok(n = 0, 'R5 future days moved to Mom');
+  perform pg_temp.ok((select assignee_member_id from public.tasks where id = pg_temp.g('walk_d1')) = pg_temp.g('gma'),
+                     'R5 Grandma''s cover day is kept');
+  perform pg_temp.as_admin();
+end $$;
+
+-- editing and stopping a routine
+do $$
+declare sid uuid := pg_temp.g('trash_series'); v int; n int;
+begin
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a2');
+  select version into v from public.task_series where id = sid;
+  perform public.update_series(sid, v, '{"title":"Take out bins","duration_min":15}');
+  perform pg_temp.ok((select bool_and(title = 'Take out bins') from public.tasks where series_id = sid and due_at > now()
+                      and status = 'accepted'), 'R6 edits reach the upcoming days');
+  begin
+    perform public.update_series(sid, v, '{"title":"Stale"}');
+    raise exception 'FAILED: stale routine edit applied';
+  exception when sqlstate 'P0409' then raise notice 'ok - R6 stale routine edit rejected';
+  end;
+  perform public.end_series(sid);
+  select count(*) into n from public.tasks where series_id = sid and due_at > now() and status not in ('cancelled', 'completed');
+  perform pg_temp.ok(n = 0 and not (select active from public.task_series where id = sid),
+                     'R6 stopping cancels the upcoming days');
+  perform pg_temp.as_admin();
+  perform internal.materialize_all_series();
+  select count(*) into n from public.tasks where series_id = sid and due_at > now() and status not in ('cancelled', 'completed');
+  perform pg_temp.ok(n = 0, 'R6 stopped routines are not refilled');
+end $$;
+
+-- kids with a login can be responsible; kids without one cannot
+do $$
+declare h uuid := pg_temp.g('h'); tok text; sid uuid; kid2 uuid; req uuid;
+begin
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
+  begin
+    perform public.create_routine(h, 'Feed Biscuit', now() + interval '1 day', '{"freq":"daily"}'::jsonb, pg_temp.g('kid'));
+    raise exception 'FAILED: kid without login made responsible';
+  exception when sqlstate '22023' then raise notice 'ok - R7 kid without a login cannot be responsible';
+  end;
+  insert into public.household_members (household_id, kind, role, display_name)
+  values (h, 'child', 'child', 'Max') returning id into kid2;
+  tok := public.create_invitation(h, 'child', 'Max', kid2);
+  perform pg_temp.as_admin();
+  insert into auth.users (id, email, raw_user_meta_data, aud, role, instance_id)
+  values ('00000000-0000-0000-0000-0000000000a4', 'max@test.local', '{"display_name":"Max"}', 'authenticated',
+          'authenticated', '00000000-0000-0000-0000-000000000000');
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a4');
+  perform public.accept_invitation(tok, 'Max');
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
+  sid := public.create_routine(h, 'Feed Biscuit', now() + interval '1 day', '{"freq":"daily"}'::jsonb, kid2);
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a4');
+  select id into req from public.series_requests where series_id = sid and status = 'pending';
+  perform public.respond_series_request(req, 'accept');
+  perform pg_temp.ok((select owner_member_id from public.task_series where id = sid) = kid2,
+                     'R7 kid with a login can be responsible');
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000b1');
+  perform pg_temp.ok((select count(*) from public.task_series where household_id = h) = 0
+                     and (select count(*) from public.series_requests where household_id = h) = 0,
+                     'R8 outsiders cannot see routines');
   perform pg_temp.as_admin();
 end $$;
 
@@ -413,6 +598,8 @@ begin
   perform pg_temp.ok((select is_demo from public.households where id = d), 'demo household flagged is_demo');
   perform pg_temp.ok((select count(*) from public.household_members where household_id = d) = 5,
                      'demo household has 2 adults + 3 kids');
+  perform pg_temp.ok((select count(*) from public.task_series where household_id = d and owner_status = 'accepted') = 2,
+                     'demo routines have an owner');
   perform pg_temp.as_admin();
 end $$;
 

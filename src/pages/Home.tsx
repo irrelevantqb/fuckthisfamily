@@ -7,7 +7,11 @@ import { useHH, useNow } from '../app/household'
 import { Avatar, Badge, Button, Empty, IconButton, List, SectionTitle, Sheet } from '../components/ui'
 import { TaskCard } from '../components/tasks'
 import { PottyButtons } from '../components/dog'
-import { useBusy, useEvents, useNotifications, useOpenRequests, usePetStatus, useTasks } from '../lib/queries'
+import { AskPopup } from '../components/requests'
+import { useBusy, useEvents, useNotifications, useOpenRequests, usePetStatus, useSeries, useSeriesRequests, useTasks } from '../lib/queries'
+import { collapseSeries } from '../lib/recurrence'
+import { routineLabel } from '../components/routines'
+import { Repeat } from 'lucide-react'
 import { countdown } from '../lib/potty'
 import { dayBounds, fmtTime, nowIn, relative } from '../lib/time'
 
@@ -22,6 +26,8 @@ export default function HomePage() {
 
   const tasks = useTasks(hid).data ?? []
   const requests = useOpenRequests(hid).data ?? []
+  const series = useSeries(hid).data ?? []
+  const seriesReqs = useSeriesRequests(hid).data ?? []
   const events = useEvents(hid, from, to).data
   const busy = useBusy(hid, from, to).data
   const notes = useNotifications(me?.id).data ?? []
@@ -32,12 +38,17 @@ export default function HomePage() {
   const myRequests = requests.filter((r) => r.requested_member_id === me?.id)
   const reqByTask = new Map(requests.map((r) => [r.task_id, r]))
   const overdue = tasks.filter((t) => t.status === 'overdue')
-  const needsSomeone = tasks.filter((t) => !t.assignee_member_id && ['unassigned', 'declined', 'requested'].includes(t.status))
+  const pendingSeries = new Set(series.filter((x) => x.owner_status === 'pending').map((x) => x.id))
+  const needsSomeone = collapseSeries(tasks.filter((t) => !t.assignee_member_id && ['unassigned', 'declined', 'requested'].includes(t.status)
+    && !(t.series_id && pendingSeries.has(t.series_id))))
+  const helpWanted = me?.user_id ? tasks.filter((t) => t.help_wanted && t.assignee_member_id !== me.id && OPEN.includes(t.status)) : []
+  const myRoutineAsks = seriesReqs.filter((r) => r.requested_member_id === me?.id)
+    .map((r) => ({ r, s: series.find((x) => x.id === r.series_id) })).filter((x) => !!x.s)
   const todayTasks = tasks.filter((t) => t.due_at && t.due_at >= from && t.due_at < to && OPEN.concat('completed').includes(t.status))
 
   const needsYou = [
     ...myRequests.map((r) => tasks.find((t) => t.id === r.task_id)).filter((t) => !!t),
-    ...overdue, ...needsSomeone,
+    ...helpWanted, ...overdue, ...needsSomeone,
   ].filter((t, i, a) => a.findIndex((x) => x.id === t.id) === i)
 
   const timeline = useMemo(() => {
@@ -54,7 +65,7 @@ export default function HomePage() {
   }, [events, busy, todayTasks])
   const upcoming = timeline.filter((i) => (i.end ?? i.at) >= now.toISOString()).slice(0, 5)
 
-  const problems = overdue.length + needsSomeone.length + myRequests.length + (st?.is_overdue ? 1 : 0)
+  const problems = needsYou.length + myRoutineAsks.length + (st?.is_overdue ? 1 : 0)
   const firstName = me?.display_name.replace(/\s*\(.*\)/, '').split(' ')[0]
   const c = countdown(st?.next_reminder_at ?? null, now)
 
@@ -87,10 +98,23 @@ export default function HomePage() {
         </p>
       </div>
 
-      {needsYou.length > 0 && (
+      <AskPopup />
+      {(needsYou.length > 0 || myRoutineAsks.length > 0) && (
         <>
           <SectionTitle action={needsYou.length > 3 && <Link to="/tasks">See all</Link>}>Needs you</SectionTitle>
-          <div className="space-y-2.5">{needsYou.slice(0, 3).map((t) => <TaskCard key={t.id} task={t} request={reqByTask.get(t.id)} />)}</div>
+          <div className="space-y-2.5">
+            {myRoutineAsks.map(({ r, s: x }) => (
+              <Link key={r.id} to={`/routines/${x!.id}`} className="glass flex items-center gap-3.5 rounded-[24px] p-3.5 pr-4">
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-accent text-accent-fg"><Repeat className="h-5 w-5" /></span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-medium">{x!.title}</span>
+                  <span className="block truncate text-[13px] text-muted">{memberById(r.requested_by_member_id)?.display_name ?? 'Someone'} asked you to be responsible · {routineLabel(x!)}</span>
+                </span>
+                <ChevronRight className="h-4 w-4 text-muted" />
+              </Link>
+            ))}
+            {needsYou.slice(0, 3).map((t) => <TaskCard key={t.id} task={t} request={reqByTask.get(t.id)} />)}
+          </div>
         </>
       )}
 

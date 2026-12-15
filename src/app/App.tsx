@@ -11,6 +11,7 @@ import HomePage from '../pages/Home'
 import CalendarPage from '../pages/Calendar'
 import TasksPage from '../pages/Tasks'
 import TaskDetailPage from '../pages/TaskDetail'
+import RoutinePage from '../pages/Routine'
 import DogPage from '../pages/Dog'
 import SettingsPage from '../pages/Settings'
 import NotificationsPage from '../pages/Notifications'
@@ -45,6 +46,7 @@ export default function App() {
         <Route path="calendar" element={<CalendarPage />} />
         <Route path="tasks" element={<TasksPage />} />
         <Route path="tasks/:id" element={<TaskDetailPage />} />
+        <Route path="routines/:id" element={<RoutinePage />} />
         <Route path="dog" element={<DogPage />} />
         <Route path="ai" element={<ComingSoon kind="ai" />} />
         <Route path="chat" element={<ComingSoon kind="chat" />} />

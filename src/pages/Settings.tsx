@@ -155,11 +155,15 @@ function Family() {
       <div className="card divide-y divide-line p-0">
         {members.filter((m) => m.kind === 'child').length === 0 && <p className="muted p-4 text-sm">Add your kids so pickups, schools and activities can be linked to them.</p>}
         {members.filter((m) => m.kind === 'child').map((m) => (
-          <button key={m.id} onClick={() => setSheet({ kind: 'member', member: m, childOnly: true })} className="flex min-h-14 w-full items-center gap-3 px-4 py-2 text-left">
-            <Avatar member={m} size={36} />
-            <div className="min-w-0 flex-1"><div className="font-semibold">{m.display_name}</div><div className="muted text-xs">{[m.school, m.grade, m.dismissal_time && `out at ${m.dismissal_time.slice(0, 5)}`].filter(Boolean).join(' · ') || 'Tap to add school details'}</div></div>
-            <ChevronRight className="h-4 w-4 text-muted" />
-          </button>
+          <div key={m.id} className="flex min-h-14 items-center gap-2 pr-3">
+            <button onClick={() => setSheet({ kind: 'member', member: m, childOnly: true })} className="flex min-w-0 flex-1 items-center gap-3 py-2 pl-4 text-left">
+              <Avatar member={m} size={36} />
+              <div className="min-w-0 flex-1"><div className="font-semibold">{m.display_name}</div><div className="muted truncate text-xs">{[m.user_id && 'Has a login', m.school, m.grade, m.dismissal_time && `out at ${m.dismissal_time.slice(0, 5)}`].filter(Boolean).join(' · ') || 'Tap to add school details'}</div></div>
+            </button>
+            {isAdmin && !m.user_id
+              ? <Button size="sm" variant="soft" onClick={() => setSheet({ kind: 'invite', member: m })}>Give login</Button>
+              : <ChevronRight className="h-4 w-4 text-muted" />}
+          </div>
         ))}
       </div>
 
@@ -241,13 +245,14 @@ function InviteSheet({ open, onClose, member }: { open: boolean; onClose: () => 
   const { hid } = useHH()
   const [name, setName] = useState('')
   const [role, setRole] = useState<'adult' | 'admin'>('adult')
+  const child = member?.kind === 'child'
   const [link, setLink] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   useEffect(() => { if (open) { setName(member?.display_name ?? ''); setRole('adult'); setLink(null) } }, [open, member?.id])
   async function create() {
     setBusy(true)
     try {
-      const token = must(await supabase.rpc('create_invitation', { p_household: hid, p_role: role, p_invited_name: name || null, p_member: member?.id ?? null })) as string
+      const token = must(await supabase.rpc('create_invitation', { p_household: hid, p_role: child ? 'child' : role, p_invited_name: name || null, p_member: member?.id ?? null })) as string
       setLink(`${window.location.origin}/join/${token}`)
     } catch (e) { toast.error(errorMessage(e)) } finally { setBusy(false) }
   }
@@ -258,15 +263,15 @@ function InviteSheet({ open, onClose, member }: { open: boolean; onClose: () => 
     await navigator.clipboard.writeText(link); toast.success('Link copied')
   }
   return (
-    <Sheet open={open} onClose={onClose} title="Invite a family member">
+    <Sheet open={open} onClose={onClose} title={child ? `A login for ${member?.display_name}` : 'Invite a family member'}>
       {!link ? (
         <>
           <Field label="Their name"><input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Dad" /></Field>
-          <Field label="Role">
+          {child ? <p className="muted mb-3 text-sm">With their own login, {member?.display_name} can see family tasks, take on routines and get reminders on their phone.</p> : <Field label="Role">
             <div className="grid grid-cols-2 gap-2">
               {(['adult', 'admin'] as const).map((r) => <button key={r} type="button" onClick={() => setRole(r)} className={`min-h-12 rounded-2xl text-sm font-semibold ring-1 ${role === r ? 'bg-accent text-accent-fg ring-accent' : 'bg-surface ring-line'}`}>{r === 'admin' ? 'Administrator' : 'Adult'}</button>)}
             </div>
-          </Field>
+          </Field>}
           <p className="muted mb-3 text-xs">The link works once and expires in 7 days. You can cancel it at any time.</p>
           <Button className="w-full" size="lg" onClick={create} loading={busy}>Create invite link</Button>
         </>

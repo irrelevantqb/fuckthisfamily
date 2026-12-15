@@ -40,3 +40,16 @@
 - **Phase 2:** Ask AI (Gemini Flash-Lite) for natural-language task creation and summaries;
   Google Calendar sync (the schema already has `source`/`external_id` on events).
 - **Phase 3:** Family chat, shopping lists, household memory/notes.
+
+## Routines (repeating tasks with one responsible person)
+- Any repeating task (every day, Mon–Fri, picked days) is a **routine** with one responsible person: you, anyone in the family with their own login (adults and kids), or no one yet.
+- Picking yourself makes it yours right away. Picking someone else sends them **one** request. Once they accept, every day is theirs, with reminders, for the next two weeks and onward.
+- **Need help?** on any day:
+  - *Just this time*: ask one person, or **Anyone** (the first yes takes it). The day stays yours, and reminders keep coming to you, until someone says yes.
+  - *From now on*: ask someone to take over the routine. You stay responsible until they accept.
+- A missed day never blocks the next ones. Editing a routine updates the upcoming days but keeps days someone is covering. **Stop repeating** removes the upcoming days.
+- Kids can get their own login: Settings → Family → invite, linked to the kid's profile.
+
+## Answering requests
+- Tapping a request notification opens a focused screen with the task, who asked, their message, and big **Accept** / **Decline** buttons. Decline takes an optional reason.
+- On Home, anything waiting for your answer pops up front, soonest first, with a red "Starts in …" badge when it's under 3 hours away. **Later** hides it until the app is reopened; it still shows under *Needs you*.

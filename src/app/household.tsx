@@ -38,6 +38,8 @@ const LIVE_TABLES: Record<string, string[]> = {
   schedule_exceptions: ['schedules', 'busy', 'suggest'],
   tasks: ['tasks', 'task', 'busy', 'suggest', 'pet-status', 'available-now'],
   task_requests: ['requests', 'tasks', 'task'],
+  task_series: ['series'],
+  series_requests: ['series-requests', 'series'],
   task_activity: ['activity'],
   task_comments: ['comments'],
   attachments: ['attachments'],

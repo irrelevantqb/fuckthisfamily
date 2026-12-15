@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { upcomingOccurrences, repeatLabel } from './recurrence'
+import { collapseSeries, upcomingOccurrences, repeatLabel } from './recurrence'
 import type { Task } from './types'
 
 const tz = 'America/Los_Angeles'
@@ -28,5 +28,14 @@ describe('upcomingOccurrences', () => {
   it('labels', () => {
     expect(repeatLabel({ freq: 'weekly', days: [5, 1, 2, 3, 4] })).toBe('Mon–Fri')
     expect(repeatLabel({ freq: 'daily' })).toBe('Every day')
+  })
+})
+
+describe('collapseSeries', () => {
+  it('keeps one upcoming day per routine plus days that need attention', () => {
+    const mk = (id: string, series: string | null, day: number, extra: Record<string, unknown> = {}) =>
+      ({ id, series_id: series, due_at: `2026-12-${String(day).padStart(2, '0')}T15:00:00Z`, status: 'accepted', help_wanted: false, ...extra })
+    const out = collapseSeries([mk('a', 's1', 18), mk('b', 's1', 17), mk('c', 's1', 19, { help_wanted: true }), mk('d', null, 17), mk('e', 's2', 20)])
+    expect(out.map((t) => t.id).sort()).toEqual(['b', 'c', 'd', 'e'])
   })
 })

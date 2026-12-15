@@ -43,7 +43,8 @@ export function TaskCard({ task, request }: { task: Task; request?: TaskRequest;
         <span className="mt-0.5 flex items-center gap-2 truncate text-[13px] text-muted">
           <span>{fmtWhen(task.due_at, tz)}</span>
           <span className="text-line-strong">·</span>
-          {task.status === 'requested' && asked ? <span>Asked {asked.display_name}</span> : <StatusDot status={task.status} />}
+          {task.help_wanted && !done ? <span className="font-medium text-ink">{assignee?.display_name ?? 'Someone'} needs help</span>
+            : task.status === 'requested' && asked ? <span>Asked {asked.display_name}</span> : <StatusDot status={task.status} />}
           {task.recurrence && <span className="inline-flex items-center gap-1"><Repeat className="h-3 w-3" />{repeatLabel(task.recurrence)}</span>}
         </span>
       </span>
@@ -110,7 +111,7 @@ interface Draft {
 }
 
 export function TaskFormSheet({ open, onClose, initial }: { open: boolean; onClose: () => void; initial?: Partial<Draft> }) {
-  const { hid, tz, children, pets, me } = useHH()
+  const { hid, tz, children, pets, me, members } = useHH()
   const nav = useNavigate()
   const qc = useQueryClient()
   const blank = (): Draft => ({
@@ -123,10 +124,14 @@ export function TaskFormSheet({ open, onClose, initial }: { open: boolean; onClo
   const [more, setMore] = useState(false)
   useEffect(() => { if (open) { setD(blank()); setMore(false) } }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD((x) => ({ ...x, [k]: v }))
+  // turning repeat on: a routine needs someone responsible, so start with me
+  const ownerDefault = (x: Draft): Partial<Draft> => (x.repeat === 'none' && x.mode === 'open' ? { mode: 'self' } : {})
 
   const from = d.date && d.time ? localToIso(d.date, d.time, tz) : null
   const to = from ? new Date(+new Date(from) + d.duration * 60000).toISOString() : null
 
+  // anyone with their own login can be responsible for a routine (adults and kids)
+  const owners = useMemo(() => [...members.filter((m) => m.id === me?.id), ...members.filter((m) => m.user_id && m.id !== me?.id)], [members, me])
   const relatedOptions = useMemo(() => [
     ...children.map((c) => ({ value: `m:${c.id}`, label: c.display_name })),
     ...pets.map((p) => ({ value: `p:${p.id}`, label: `🐾 ${p.name}` })),
@@ -154,6 +159,14 @@ export function TaskFormSheet({ open, onClose, initial }: { open: boolean; onClo
         p_recurrence: recurrence, p_mode: d.mode, p_member: d.mode === 'request' ? d.member : null, p_message: d.message || null,
       })) as string
       qc.invalidateQueries({ queryKey: ['tasks'] })
+      qc.invalidateQueries({ queryKey: ['series'] })
+      if (recurrence) {
+        const t = must(await supabase.from('tasks').select('series_id').eq('id', id).single()) as { series_id: string | null }
+        toast.success(d.mode === 'request' ? 'Asked them to be responsible' : d.mode === 'self' ? 'Routine added — it’s yours' : 'Routine added')
+        onClose()
+        nav(t.series_id ? `/routines/${t.series_id}` : `/tasks/${id}`)
+        return
+      }
       toast.success(d.mode === 'request' ? 'Request sent' : d.mode === 'self' ? 'Task added — it’s yours' : 'Open task created — the family was notified')
       onClose()
       nav(`/tasks/${id}`)
@@ -163,7 +176,8 @@ export function TaskFormSheet({ open, onClose, initial }: { open: boolean; onClo
   return (
     <Sheet open={open} onClose={onClose} title="New task" footer={
       <Button size="lg" className="w-full" onClick={save} loading={busy} disabled={!d.title.trim()}>
-        {d.mode === 'request' ? 'Send request' : d.mode === 'self' ? 'Add & take it' : 'Create open task'}
+        {d.repeat !== 'none' ? (d.mode === 'request' ? 'Create & ask' : 'Create routine')
+          : d.mode === 'request' ? 'Send request' : d.mode === 'self' ? 'Add & take it' : 'Create open task'}
       </Button>
     }>
       <Field label="What needs to get done?">
@@ -191,6 +205,21 @@ export function TaskFormSheet({ open, onClose, initial }: { open: boolean; onClo
       </div>
       <Field label="Location"><input className="input" placeholder="Maple Elementary, front gate" value={d.location} onChange={(e) => set('location', e.target.value)} /></Field>
 
+      <Field label="Repeat">
+            <div className="no-scrollbar flex gap-2 overflow-x-auto">
+              <Chip active={d.repeat === 'none'} onClick={() => set('repeat', 'none')}>Never</Chip>
+              <Chip active={d.repeat === 'daily'} onClick={() => setD((x) => ({ ...x, repeat: 'daily', ...ownerDefault(x) }))}>Every day</Chip>
+              <Chip active={d.repeat === 'weekly' && d.repeatDays.slice().sort().join() === '1,2,3,4,5'} onClick={() => setD((x) => ({ ...x, repeat: 'weekly', repeatDays: [1, 2, 3, 4, 5], ...ownerDefault(x) }))}>Mon–Fri</Chip>
+              <Chip active={d.repeat === 'weekly' && d.repeatDays.slice().sort().join() !== '1,2,3,4,5'} onClick={() => setD((x) => ({ ...x, repeat: 'weekly', ...ownerDefault(x), repeatDays: x.repeatDays.length && x.repeatDays.slice().sort().join() !== '1,2,3,4,5' ? x.repeatDays : [] }))}>Pick days</Chip>
+            </div>
+            {d.repeat === 'weekly' && (
+              <div className="mt-2 flex justify-between gap-1">{DAY_NAMES.map((n, i) => (
+                <Chip key={n} active={d.repeatDays.includes(i)} onClick={() => set('repeatDays', d.repeatDays.includes(i) ? d.repeatDays.filter((x) => x !== i) : [...d.repeatDays, i])}>{n[0]}</Chip>
+              ))}</div>
+            )}
+          </Field>
+
+      {d.repeat === 'none' ? (<>
       <div className="mb-2 mt-1 text-sm font-semibold text-muted">Who should do it?</div>
       <div className="mb-3 grid grid-cols-3 gap-2">
         {([['request', 'Ask someone'], ['open', 'Anyone can take it'], ['self', 'I’ll do it']] as const).map(([m, l]) => (
@@ -203,22 +232,32 @@ export function TaskFormSheet({ open, onClose, initial }: { open: boolean; onClo
       {d.mode === 'request' && (
         <Field label="Message (optional)"><input className="input" placeholder="Can you grab her today?" value={d.message} onChange={(e) => set('message', e.target.value)} /></Field>
       )}
+      </>) : (<>
+        <div className="mb-2 mt-1 text-sm font-semibold text-muted">Who’s responsible?</div>
+        <div className="no-scrollbar -mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
+          {owners.map((m) => {
+            const active = m.id === me?.id ? d.mode === 'self' : d.mode === 'request' && d.member === m.id
+            return (
+              <button key={m.id} type="button" onClick={() => m.id === me?.id ? set('mode', 'self') : setD((x) => ({ ...x, mode: 'request', member: m.id }))}
+                className={clsx('flex shrink-0 items-center gap-2 rounded-full py-1.5 pl-1.5 pr-4 text-sm font-medium ring-1', active ? 'bg-accent text-accent-fg ring-accent' : 'bg-surface ring-line')}>
+                <Avatar member={m} size={28} />{m.id === me?.id ? 'Me' : m.display_name}
+              </button>
+            )
+          })}
+          <button type="button" onClick={() => set('mode', 'open')}
+            className={clsx('shrink-0 rounded-full px-4 py-1.5 text-sm font-medium ring-1', d.mode === 'open' ? 'bg-accent text-accent-fg ring-accent' : 'bg-surface ring-line')}>No one yet</button>
+        </div>
+        <p className="mb-3 ml-2 mt-2 text-xs text-muted">
+          {d.mode === 'self' ? 'Every day is yours. You can ask for help on any day.'
+            : d.mode === 'request' ? 'They get one request to accept. After that, every day is theirs.'
+            : 'Each day is open for anyone to take until someone becomes responsible.'}
+        </p>
+        {d.mode === 'request' && (
+          <Field label="Message (optional)"><input className="input" placeholder="Could you own this one?" value={d.message} onChange={(e) => set('message', e.target.value)} /></Field>
+        )}
+      </>)}
 
-      <Field label="Repeat">
-            <div className="no-scrollbar flex gap-2 overflow-x-auto">
-              <Chip active={d.repeat === 'none'} onClick={() => set('repeat', 'none')}>Never</Chip>
-              <Chip active={d.repeat === 'daily'} onClick={() => set('repeat', 'daily')}>Every day</Chip>
-              <Chip active={d.repeat === 'weekly' && d.repeatDays.slice().sort().join() === '1,2,3,4,5'} onClick={() => setD((x) => ({ ...x, repeat: 'weekly', repeatDays: [1, 2, 3, 4, 5] }))}>Mon–Fri</Chip>
-              <Chip active={d.repeat === 'weekly' && d.repeatDays.slice().sort().join() !== '1,2,3,4,5'} onClick={() => setD((x) => ({ ...x, repeat: 'weekly', repeatDays: x.repeatDays.length && x.repeatDays.slice().sort().join() !== '1,2,3,4,5' ? x.repeatDays : [] }))}>Pick days</Chip>
-            </div>
-            {d.repeat === 'weekly' && (
-              <div className="mt-2 flex justify-between gap-1">{DAY_NAMES.map((n, i) => (
-                <Chip key={n} active={d.repeatDays.includes(i)} onClick={() => set('repeatDays', d.repeatDays.includes(i) ? d.repeatDays.filter((x) => x !== i) : [...d.repeatDays, i])}>{n[0]}</Chip>
-              ))}</div>
-            )}
-            {d.repeat !== 'none' && <p className="ml-2 mt-2 text-xs text-muted">Shows on every repeat day in the calendar. Each new one asks the last person again — nobody is assigned automatically.</p>}
-          </Field>
-      <button type="button" className="mt-3 text-sm font-semibold text-ink" onClick={() => setMore(!more)}>{more ? 'Fewer options' : 'More options (priority, checklist, reminders, repeat)'}</button>
+      <button type="button" className="mt-3 text-sm font-semibold text-ink" onClick={() => setMore(!more)}>{more ? 'Fewer options' : 'More options (priority, checklist, reminders)'}</button>
       {more && (
         <div className="mt-3">
           <Field label="Priority">
