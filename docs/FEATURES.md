@@ -4,9 +4,7 @@
 - **Accounts & household:** email/password sign-up, household creation, invite links with role
   (admin/adult/child), expiry and revoke; child profiles without accounts; pets; switch between
   households; leave/delete household; remove members.
-- **Dashboard:** status summary, quick actions, filter by person/dog/unassigned/overdue, requests
-  waiting on you, needs-attention list, dog card with one-tap potty log, today's timeline,
-  who's free right now, pickups, recently done.
+- **Dashboard:** one status card, what needs you, dog card with one-tap potty log, what's coming up today.
 - **Calendar & availability:** week strip + agenda, events with privacy (others see "Busy"),
   weekly recurring schedules (editing keeps history), one-off exceptions, blocked time,
   conflict warnings, family availability view.
@@ -25,6 +23,8 @@
   and evening preview (plain templates), quiet hours, per-type preferences.
 - **Realtime:** every screen updates live when another family member changes something.
 - **PWA:** installable, offline app shell, icons, iOS install guidance.
+- **Design:** phone-first monochrome look, light/dark/auto theme (Settings → Appearance), bottom bar with a + button for quick adds.
+- **Repeating tasks:** every day, Mon–Fri or chosen days. Every upcoming day shows in the calendar; the next real task is created when the current one is done.
 - **Security:** Row Level Security on every table and on file storage — a household can only
   ever see its own data. Privileged actions run in database functions with role checks.
 

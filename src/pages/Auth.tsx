@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
 import { supabase } from '../lib/supabase'
 import { errorMessage } from '../lib/errors'
-import { Button, Field, Segmented } from '../components/ui'
+import { Button, Field, ThemePicker } from '../components/ui'
 
 export default function AuthPage({ inviteMode }: { inviteMode?: boolean }) {
   const [mode, setMode] = useState<'signin' | 'signup' | 'magic'>(inviteMode ? 'signup' : 'signin')
@@ -38,41 +38,44 @@ export default function AuthPage({ inviteMode }: { inviteMode?: boolean }) {
     }
   }
 
+  const title = inviteMode ? 'You’ve been invited' : mode === 'signup' ? 'Create your account' : mode === 'magic' ? 'Sign in with a link' : 'Keep your family in sync.'
   return (
-    <div className="safe-top mx-auto flex min-h-dvh max-w-md flex-col justify-center px-5 py-10">
-      <div className="mb-8 text-center">
-        <img src="/icon.svg" alt="" className="mx-auto mb-3 h-16 w-16" />
-        <h1 className="text-3xl font-extrabold tracking-tight">Homebase</h1>
-        <p className="muted mt-1">{inviteMode ? 'You’ve been invited to join your family on Homebase.' : 'Your family’s shared brain: who’s doing what, and when.'}</p>
+    <div className="safe-top mx-auto flex min-h-dvh max-w-md flex-col px-6 pb-8">
+      <div className="flex items-center justify-center gap-2.5 pt-10">
+        <img src="/icon.svg" alt="" className="h-9 w-9" />
+        <span className="text-xl font-semibold tracking-tight">HOMEBASE</span>
       </div>
-      {sent ? (
-        <div className="card text-center">
-          <p className="font-semibold">{sent}</p>
-          <Button variant="ghost" className="mt-3" onClick={() => setSent(null)}>Back</Button>
-        </div>
-      ) : (
-        <form onSubmit={submit} className="card space-y-1">
-          <div className="mb-4">
-            <Segmented value={mode} onChange={setMode} options={[
-              { value: 'signin', label: 'Sign in' }, { value: 'signup', label: 'Create account' }, { value: 'magic', label: 'Email link' },
-            ]} />
+      <div className="flex flex-1 flex-col justify-center py-8">
+        <h1 className="mb-8 text-center text-[32px] font-medium leading-[1.15] tracking-tight">{title}</h1>
+        {sent ? (
+          <div className="text-center">
+            <p className="text-[17px]">{sent}</p>
+            <Button variant="secondary" size="lg" className="mt-6 w-full" onClick={() => setSent(null)}>Back</Button>
           </div>
-          {mode === 'signup' && (
-            <Field label="Your name"><input className="input" value={name} onChange={(e) => setName(e.target.value)} required autoComplete="given-name" /></Field>
-          )}
-          <Field label="Email"><input className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="email" /></Field>
-          {mode !== 'magic' && (
-            <Field label="Password" hint={mode === 'signup' ? 'At least 8 characters.' : undefined}>
-              <input className="input" type="password" value={password} minLength={mode === 'signup' ? 8 : undefined}
-                onChange={(e) => setPassword(e.target.value)} required autoComplete={mode === 'signup' ? 'new-password' : 'current-password'} />
-            </Field>
-          )}
-          <Button type="submit" size="lg" className="w-full" loading={busy}>
-            {mode === 'signin' ? 'Sign in' : mode === 'signup' ? 'Create account' : 'Email me a link'}
-          </Button>
-        </form>
-      )}
-      <p className="muted mt-6 text-center text-xs">Your family’s information is private to your household and never used to train AI models.</p>
+        ) : (
+          <form onSubmit={submit}>
+            {mode === 'signup' && (
+              <Field label="Your name"><input className="input" value={name} onChange={(e) => setName(e.target.value)} required autoComplete="given-name" /></Field>
+            )}
+            <Field label="Email"><input className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="email" placeholder="you@example.com" /></Field>
+            {mode !== 'magic' && (
+              <Field label="Password" hint={mode === 'signup' ? 'At least 8 characters.' : undefined}>
+                <input className="input" type="password" value={password} minLength={mode === 'signup' ? 8 : undefined}
+                  onChange={(e) => setPassword(e.target.value)} required autoComplete={mode === 'signup' ? 'new-password' : 'current-password'} />
+              </Field>
+            )}
+            <Button type="submit" size="lg" className="mt-2 w-full" loading={busy}>
+              {mode === 'signin' ? 'Sign in' : mode === 'signup' ? 'Create account' : 'Email me a link'}
+            </Button>
+          </form>
+        )}
+      </div>
+      <p className="text-center text-[15px] text-muted">
+        {mode === 'signin'
+          ? <>No account? <button type="button" className="font-medium text-ink" onClick={() => setMode('signup')}>Create one</button></>
+          : <>Already have an account? <button type="button" className="font-medium text-ink" onClick={() => setMode('signin')}>Sign in</button></>}
+      </p>
+      <div className="mx-auto mt-5 w-56"><ThemePicker /></div>
     </div>
   )
 }

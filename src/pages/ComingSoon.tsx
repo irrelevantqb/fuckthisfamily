@@ -22,12 +22,12 @@ export default function ComingSoon({ kind }: { kind: 'ai' | 'chat' }) {
     <div>
       <PageHeader title={c.title} />
       <Card className="text-center">
-        <Icon className="mx-auto mb-2 h-10 w-10 text-brand-500" />
-        <span className="inline-block rounded-full bg-violet-100 px-2.5 py-0.5 text-xs font-bold text-violet-800">Coming in {c.phase}</span>
+        <Icon className="mx-auto mb-2 h-10 w-10 text-ink" />
+        <span className="inline-block rounded-full bg-violet-100 px-2.5 py-0.5 text-xs font-semibold text-violet-800">Coming in {c.phase}</span>
         <p className="mt-3 text-[15px]">{c.lead}</p>
         <ul className="muted mx-auto mt-3 max-w-sm space-y-1 text-left text-sm">{c.points.map((p) => <li key={p}>• {p}</li>)}</ul>
       </Card>
-      {kind === 'chat' && <p className="muted mt-4 text-center text-sm">For now, every task has its own discussion thread — open any task to talk about it. <Link to="/tasks" className="font-semibold text-brand-600">Go to tasks</Link></p>}
+      {kind === 'chat' && <p className="muted mt-4 text-center text-sm">For now, every task has its own discussion thread — open any task to talk about it. <Link to="/tasks" className="font-semibold text-ink">Go to tasks</Link></p>}
     </div>
   )
 }

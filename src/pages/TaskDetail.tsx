@@ -1,15 +1,16 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import clsx from 'clsx'
-import { ArrowLeft, Check, CheckCircle2, Clock, FileText, HelpCircle, MapPin, Paperclip, Pencil, Repeat, Send, Trash2, UserRound, X } from 'lucide-react'
+import { Check, CheckCircle2, ChevronLeft, Clock, FileText, HelpCircle, MapPin, MoreHorizontal, Paperclip, Pencil, Play, Repeat, Send, Trash2, Undo2, UserRound, X } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
 import { useHH } from '../app/household'
-import { Avatar, Badge, Button, Card, Empty, Field, SectionTitle, Sheet, Spinner, StatusBadge } from '../components/ui'
+import { Avatar, Badge, Button, Empty, Field, IconButton, List, ListRow, SectionTitle, Sheet, Spinner, StatusBadge, Tabs } from '../components/ui'
 import { AvailabilityPanel, KIND_META, TimePickerSheet } from '../components/tasks'
 import { supabase } from '../lib/supabase'
 import { errorMessage, isConflict, must, showError } from '../lib/errors'
 import { useRpc } from '../lib/queries'
+import { repeatLabel } from '../lib/recurrence'
 import { durationLabel, fmtWhen, isoToLocalParts, localToIso } from '../lib/time'
 import type { Attachment, Priority, Task, TaskActivity, TaskComment, TaskRequest } from '../lib/types'
 
@@ -26,7 +27,8 @@ export default function TaskDetailPage() {
   const { hid, tz, me, memberById, isAdmin, pets } = useHH()
   const nav = useNavigate()
   const qc = useQueryClient()
-  const [sheet, setSheet] = useState<null | 'ask' | 'transfer' | 'edit' | 'decline' | 'question' | 'counter'>(null)
+  const [sheet, setSheet] = useState<null | 'ask' | 'transfer' | 'edit' | 'decline' | 'question' | 'counter' | 'more'>(null)
+  const [tab, setTab] = useState<'details' | 'chat' | 'history'>('details')
   const [comment, setComment] = useState('')
   const fileRef = useRef<HTMLInputElement>(null)
   const [uploading, setUploading] = useState(false)
@@ -103,154 +105,190 @@ export default function TaskDetailPage() {
     catch (e) { showError(e) }
   }
 
+  const more: { label: string; icon: React.ReactNode; run: () => void; danger?: boolean }[] = []
+  if (myReq) {
+    more.push({ label: 'Ask a question', icon: <HelpCircle />, run: () => setSheet('question') })
+    more.push({ label: 'Suggest another time', icon: <Clock />, run: () => setSheet('counter') })
+  }
+  if (active) {
+    more.push({ label: 'Edit task', icon: <Pencil />, run: () => setSheet('edit') })
+    if (!t.assignee_member_id && !myReq) more.push({ label: 'Ask someone', icon: <UserRound />, run: () => setSheet('ask') })
+    if (mine && t.status === 'accepted') more.push({ label: 'Start now', icon: <Play />, run: () => start.mutate({ p_task: id }) })
+    if (t.assignee_member_id) more.push({ label: 'Hand over', icon: <Repeat />, run: () => setSheet('transfer') })
+    if (!t.assignee_member_id) more.push({ label: 'Already done', icon: <CheckCircle2 />, run: () => complete.mutate({ p_task: id }) })
+    if (mine) more.push({ label: 'Give back', icon: <Undo2 />, run: () => { if (confirm('Give this task back? The family will see it needs someone.')) unassign.mutate({ p_task: id }) } })
+    if (canCancel) more.push({ label: 'Cancel task', icon: <X />, danger: true, run: () => { const r = prompt('Cancel this task? Optional reason:'); if (r !== null) cancel.mutate({ p_task: id, p_reason: r || null }) } })
+  }
+
   return (
     <div className="pb-8">
-      <button onClick={() => nav(-1)} className="-ml-2 mb-1 flex min-h-10 items-center gap-1 rounded-lg px-2 text-sm font-semibold text-stone-600 dark:text-stone-300"><ArrowLeft className="h-4 w-4" />Back</button>
+      <div className="flex items-center justify-between pb-2 pt-3">
+        <IconButton label="Back" onClick={() => nav(-1)}><ChevronLeft /></IconButton>
+        {more.length > 0 && <IconButton label="More actions" onClick={() => setSheet('more')}><MoreHorizontal /></IconButton>}
+      </div>
 
-      <div className="flex items-start gap-3">
-        <span className="rounded-2xl bg-brand-50 p-3 text-brand-600 dark:bg-brand-700/20"><Icon className="h-6 w-6" /></span>
+      <div className="flex flex-col items-center pb-2 pt-4 text-center">
+        <span className="flex h-16 w-16 items-center justify-center rounded-full bg-accent text-accent-fg"><Icon className="h-7 w-7" /></span>
+        <h1 className="mt-4 text-[28px] font-semibold leading-tight tracking-tight">{t.title}</h1>
+        <p className="mt-1.5 text-[15px] text-muted">{fmtWhen(t.due_at, tz)}{t.due_at && ` · ${durationLabel(t.duration_min)}`}</p>
+        <div className="mt-3 flex flex-wrap justify-center gap-1.5">
+          <StatusBadge status={t.status} />
+          {t.priority !== 'normal' && <Badge tone={t.priority === 'urgent' ? 'red' : t.priority === 'high' ? 'amber' : 'stone'}>{t.priority}</Badge>}
+          {t.recurrence && <Badge><Repeat className="h-3 w-3" />Repeats {repeatLabel(t.recurrence)}</Badge>}
+        </div>
+      </div>
+
+      {/* who */}
+      <div className="card mt-5 flex items-center gap-3 py-4">
+        {assignee ? <Avatar member={assignee} size={44} /> : <span className="flex h-11 w-11 items-center justify-center rounded-full border border-dashed border-line-strong text-lg text-muted">?</span>}
         <div className="min-w-0 flex-1">
-          <h1 className="text-2xl font-extrabold leading-tight">{t.title}</h1>
-          <div className="mt-1 flex flex-wrap gap-2"><StatusBadge status={t.status} />{t.priority !== 'normal' && <Badge tone={t.priority === 'urgent' ? 'red' : t.priority === 'high' ? 'amber' : 'stone'}>{t.priority}</Badge>}{t.recurrence && <Badge><Repeat className="h-3 w-3" />Repeats {t.recurrence.freq}</Badge>}</div>
+          <div className="text-sm text-muted">Responsible</div>
+          <div className="text-[17px] font-semibold">{assignee ? (mine ? 'You' : assignee.display_name) : 'Nobody yet'}</div>
         </div>
-        {active && <button aria-label="Edit task" onClick={() => setSheet('edit')} className="rounded-full p-2.5 hover:bg-stone-200/60"><Pencil className="h-5 w-5" /></button>}
       </div>
 
-      {/* who's responsible */}
-      <Card className="mt-4">
-        <div className="flex items-center gap-3">
-          {assignee ? <Avatar member={assignee} size={44} /> : <span className="flex h-11 w-11 items-center justify-center rounded-full border-2 border-dashed border-amber-400 text-lg text-amber-500">?</span>}
-          <div className="min-w-0 flex-1">
-            <div className="muted text-xs font-semibold uppercase">Responsible</div>
-            <div className="text-lg font-bold">{assignee ? (mine ? 'You' : assignee.display_name) : 'Nobody yet'}</div>
-          </div>
-        </div>
-        {openReqs.length > 0 && (
-          <div className="mt-3 space-y-2">
-            {openReqs.map((r) => {
-              const who = memberById(r.requested_member_id)
-              return (
-                <div key={r.id} className="rounded-xl bg-sky-50 p-3 text-sm dark:bg-sky-900/20">
-                  <div className="flex items-center gap-2">
-                    <Avatar member={who} size={22} />
-                    <span className="flex-1"><b>{who?.display_name}</b> {r.kind === 'transfer' ? 'was asked to take over' : 'was asked'}{r.status === 'question' ? ' — has a question' : r.status === 'countered' ? ' — suggested another time' : ' — waiting for answer'}</span>
-                    {r.requested_member_id !== me?.id && <button onClick={() => cancelReq.mutate({ p_request: r.id })} className="text-xs font-semibold text-stone-500 underline">Withdraw</button>}
-                  </div>
-                  {r.message && <p className="muted mt-1">“{r.message}”</p>}
-                  {r.response_message && <p className="mt-1">↳ {r.response_message}</p>}
-                  {r.status === 'countered' && r.suggested_due_at && (
-                    <div className="mt-2 flex flex-wrap items-center gap-2">
-                      <span>Suggested: <b>{fmtWhen(r.suggested_due_at, tz)}</b></span>
-                      {r.requested_member_id !== me?.id && <Button size="sm" onClick={() => acceptCounter.mutate({ p_request: r.id })} loading={acceptCounter.isPending}>Use this time</Button>}
-                    </div>
-                  )}
+      {openReqs.length > 0 && (
+        <div className="mt-2.5 space-y-2.5">
+          {openReqs.map((r) => {
+            const who = memberById(r.requested_member_id)
+            return (
+              <div key={r.id} className="card py-4 text-sm">
+                <div className="flex items-center gap-2.5">
+                  <Avatar member={who} size={26} />
+                  <span className="flex-1"><span className="font-medium">{who?.display_name}</span> <span className="text-muted">{r.kind === 'transfer' ? 'was asked to take over' : 'was asked'}{r.status === 'question' ? ' · has a question' : r.status === 'countered' ? ' · suggested another time' : ' · waiting'}</span></span>
+                  {r.requested_member_id !== me?.id && <button onClick={() => cancelReq.mutate({ p_request: r.id })} className="text-xs font-medium text-muted">Withdraw</button>}
                 </div>
-              )
-            })}
-          </div>
-        )}
-
-        {/* my answer */}
-        {myReq && (
-          <div className="mt-4 rounded-2xl bg-brand-50 p-3 dark:bg-brand-700/15">
-            <div className="mb-2 font-semibold">{memberById(myReq.requested_by_member_id)?.display_name ?? 'Someone'} asked you {myReq.kind === 'transfer' ? 'to take this over' : 'to do this'}.</div>
-            <div className="grid grid-cols-2 gap-2">
-              <Button size="lg" onClick={() => respond.mutate({ p_request: myReq.id, p_action: 'accept' }, { onSuccess: () => toast.success('Accepted — everyone can see you’ve got it') })} loading={respond.isPending}><Check className="h-5 w-5" />Accept</Button>
-              <Button size="lg" variant="secondary" onClick={() => setSheet('decline')}><X className="h-5 w-5" />Decline</Button>
-              <Button variant="ghost" onClick={() => setSheet('question')}><HelpCircle className="h-4 w-4" />Ask a question</Button>
-              <Button variant="ghost" onClick={() => setSheet('counter')}><Clock className="h-4 w-4" />Suggest a time</Button>
-            </div>
-          </div>
-        )}
-
-        {active && (
-          <div className="mt-4 flex flex-wrap gap-2">
-            {!t.assignee_member_id && !myReq && me?.kind === 'adult' && <Button onClick={() => claim.mutate({ p_task: id })} loading={claim.isPending}>I’ll take it</Button>}
-            {!t.assignee_member_id && <Button variant="secondary" onClick={() => setSheet('ask')}>Ask someone</Button>}
-            {mine && t.status === 'accepted' && <Button variant="secondary" onClick={() => start.mutate({ p_task: id })}>Start</Button>}
-            {(mine || t.assignee_member_id) && <Button onClick={() => complete.mutate({ p_task: id })} loading={complete.isPending}><CheckCircle2 className="h-5 w-5" />Mark done</Button>}
-            {!t.assignee_member_id && !mine && <Button variant="ghost" onClick={() => complete.mutate({ p_task: id })}>Already done</Button>}
-            {t.assignee_member_id && <Button variant="secondary" onClick={() => setSheet('transfer')}>Hand over</Button>}
-            {mine && <Button variant="ghost" onClick={() => confirm('Give this task back? The family will see it needs someone.') && unassign.mutate({ p_task: id })}>Give back</Button>}
-            {canCancel && <Button variant="ghost" className="text-red-600" onClick={() => { const r = prompt('Cancel this task? Optional reason:'); if (r !== null) cancel.mutate({ p_task: id, p_reason: r || null }) }}>Cancel task</Button>}
-          </div>
-        )}
-        {!active && <div className="mt-3"><Button variant="secondary" onClick={() => reopen.mutate({ p_task: id })}>Reopen</Button></div>}
-      </Card>
-
-      {/* details */}
-      <Card className="mt-3 space-y-2 text-[15px]">
-        <div className="flex items-center gap-2"><Clock className="h-4 w-4 text-stone-400" />{fmtWhen(t.due_at, tz)}{t.due_at && ` · ${durationLabel(t.duration_min)}`}</div>
-        {t.location && <div className="flex items-center gap-2"><MapPin className="h-4 w-4 text-stone-400" /><a className="underline" target="_blank" rel="noopener" href={`https://maps.google.com/?q=${encodeURIComponent(t.location)}`}>{t.location}</a></div>}
-        {(related || pet) && <div className="flex items-center gap-2"><UserRound className="h-4 w-4 text-stone-400" />For {related?.display_name ?? pet?.name}</div>}
-        {t.description && <p className="whitespace-pre-line">{t.description}</p>}
-        {t.notes && <p className="muted whitespace-pre-line text-sm">Note: {t.notes}</p>}
-        <div className="muted text-xs">Created by {creator?.display_name ?? 'someone'} · reminders {t.reminder_minutes.length ? t.reminder_minutes.map((m) => m === 0 ? 'at start' : `${m} min before`).join(', ') : 'off'}</div>
-      </Card>
-
-      {t.checklist.length > 0 && (
-        <>
-          <SectionTitle>Checklist</SectionTitle>
-          <Card className="space-y-1 p-2">
-            {t.checklist.map((c, i) => (
-              <button key={i} onClick={() => toggleItem(i, !c.done)} className="flex min-h-11 w-full items-center gap-3 rounded-xl px-2 text-left hover:bg-stone-50 dark:hover:bg-stone-800">
-                <span className={clsx('flex h-6 w-6 items-center justify-center rounded-md border-2', c.done ? 'border-emerald-500 bg-emerald-500 text-white' : 'border-stone-300')}>{c.done && <Check className="h-4 w-4" />}</span>
-                <span className={clsx(c.done && 'text-stone-400 line-through')}>{c.text}</span>
-              </button>
-            ))}
-          </Card>
-        </>
-      )}
-
-      <SectionTitle action={<Button size="sm" variant="ghost" onClick={() => fileRef.current?.click()} loading={uploading}><Paperclip className="h-4 w-4" />Attach</Button>}>Files</SectionTitle>
-      <input ref={fileRef} type="file" hidden accept="image/*,application/pdf,text/plain" onChange={(e) => { const f = e.target.files?.[0]; if (f) upload(f); e.target.value = '' }} />
-      {(attQ.data ?? []).length === 0 ? <p className="muted px-1 text-sm">No files. Attach a permission slip, photo or PDF.</p> : (
-        <div className="space-y-2">{(attQ.data ?? []).map((a) => (
-          <Card key={a.id} className="flex items-center gap-3 py-3">
-            <FileText className="h-5 w-5 text-stone-400" />
-            <button className="min-w-0 flex-1 truncate text-left font-medium underline" onClick={() => openFile(a)}>{a.file_name}</button>
-            {(a.uploaded_by_member_id === me?.id || isAdmin) && <button aria-label="Remove file" onClick={() => removeFile(a)} className="p-2 text-stone-400 hover:text-red-600"><Trash2 className="h-4 w-4" /></button>}
-          </Card>
-        ))}</div>
-      )}
-
-      <SectionTitle>Discussion</SectionTitle>
-      <div className="space-y-2">
-        {(comQ.data ?? []).map((c) => {
-          const who = memberById(c.author_member_id)
-          const own = c.author_member_id === me?.id
-          return (
-            <div key={c.id} className={clsx('flex gap-2', own && 'flex-row-reverse')}>
-              <Avatar member={who} size={28} />
-              <div className={clsx('max-w-[80%] rounded-2xl px-3 py-2', own ? 'bg-brand-500 text-white' : 'bg-white ring-1 ring-stone-200 dark:bg-stone-800 dark:ring-stone-700')}>
-                <div className="whitespace-pre-line text-[15px]">{c.body}</div>
-                <div className={clsx('mt-0.5 text-[11px]', own ? 'text-white/80' : 'muted')}>{who?.display_name} · {fmtWhen(c.created_at, tz)}</div>
+                {r.message && <p className="mt-2 text-muted">“{r.message}”</p>}
+                {r.response_message && <p className="mt-1">↳ {r.response_message}</p>}
+                {r.status === 'countered' && r.suggested_due_at && (
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                    <span>Suggested <b>{fmtWhen(r.suggested_due_at, tz)}</b></span>
+                    {r.requested_member_id !== me?.id && <Button size="sm" onClick={() => acceptCounter.mutate({ p_request: r.id })} loading={acceptCounter.isPending}>Use this time</Button>}
+                  </div>
+                )}
               </div>
-            </div>
-          )
-        })}
-        <div className="flex gap-2 pt-1">
-          <input className="input" placeholder="Write a message about this task…" value={comment} onChange={(e) => setComment(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && sendComment()} />
-          <Button aria-label="Send" onClick={sendComment} disabled={!comment.trim()}><Send className="h-4 w-4" /></Button>
+            )
+          })}
         </div>
+      )}
+
+      {/* main action */}
+      <div className="mt-5">
+        {myReq ? (
+          <>
+            <p className="mb-3 text-center text-sm text-muted">{memberById(myReq.requested_by_member_id)?.display_name ?? 'Someone'} asked you {myReq.kind === 'transfer' ? 'to take this over' : 'to do this'}</p>
+            <div className="grid grid-cols-2 gap-2.5">
+              <Button size="lg" variant="secondary" onClick={() => setSheet('decline')}>Decline</Button>
+              <Button size="lg" onClick={() => respond.mutate({ p_request: myReq.id, p_action: 'accept' }, { onSuccess: () => toast.success('Accepted — everyone can see you’ve got it') })} loading={respond.isPending}>Accept</Button>
+            </div>
+          </>
+        ) : !active ? (
+          <Button size="lg" variant="secondary" className="w-full" onClick={() => reopen.mutate({ p_task: id })}>Reopen</Button>
+        ) : t.assignee_member_id ? (
+          <Button size="lg" className="w-full" onClick={() => complete.mutate({ p_task: id })} loading={complete.isPending}>Mark done</Button>
+        ) : (
+          <div className="grid grid-cols-2 gap-2.5">
+            <Button size="lg" variant="secondary" onClick={() => setSheet('ask')}>Ask someone</Button>
+            {me?.kind === 'adult' ? <Button size="lg" onClick={() => claim.mutate({ p_task: id })} loading={claim.isPending}>I’ll take it</Button>
+              : <Button size="lg" onClick={() => complete.mutate({ p_task: id })}>Already done</Button>}
+          </div>
+        )}
       </div>
 
-      <SectionTitle>History</SectionTitle>
-      <ol className="relative ml-3 border-l-2 border-stone-200 pl-4 dark:border-stone-800">
-        {(actQ.data ?? []).map((a) => {
-          const who = memberById(a.actor_member_id)
-          const target = a.details?.member as string | undefined
-          return (
-            <li key={a.id} className="mb-3">
-              <span className="absolute -left-[7px] mt-1.5 h-3 w-3 rounded-full bg-stone-300 dark:bg-stone-600" />
-              <div className="text-sm"><b>{who?.display_name ?? ''}</b> {ACTION_TEXT[a.action] ?? a.action}{target ? ` ${target}` : ''}
-                {typeof a.details?.message === 'string' && a.details.message && <span className="muted"> — “{a.details.message as string}”</span>}</div>
-              <div className="muted text-xs">{fmtWhen(a.created_at, tz)}</div>
-            </li>
-          )
-        })}
-      </ol>
+      <div className="mt-8"><Tabs value={tab} onChange={setTab} options={[
+        { value: 'details', label: 'Details' },
+        { value: 'chat', label: `Discussion${(comQ.data ?? []).length ? ` ${(comQ.data ?? []).length}` : ''}` },
+        { value: 'history', label: 'History' },
+      ]} /></div>
 
+      {tab === 'details' && (
+        <div className="pt-4">
+          <List>
+            {t.location && <ListRow icon={<MapPin />} label={<a className="underline decoration-line-strong underline-offset-2" target="_blank" rel="noopener" href={`https://maps.google.com/?q=${encodeURIComponent(t.location)}`}>{t.location}</a>} sub="Location" />}
+            {(related || pet) && <ListRow icon={<UserRound />} label={related?.display_name ?? pet?.name} sub="For" />}
+            <ListRow icon={<Clock />} label={t.reminder_minutes.length ? t.reminder_minutes.map((m) => m === 0 ? 'at start' : `${m} min before`).join(', ') : 'Off'} sub="Reminders" />
+            <ListRow icon={<Pencil />} label={creator?.display_name ?? 'Someone'} sub="Created by" />
+          </List>
+          {(t.description || t.notes) && (
+            <div className="mt-4 px-1 text-[15px] leading-relaxed">
+              {t.description && <p className="whitespace-pre-line">{t.description}</p>}
+              {t.notes && <p className="mt-2 whitespace-pre-line text-muted">{t.notes}</p>}
+            </div>
+          )}
+          {t.checklist.length > 0 && (
+            <>
+              <SectionTitle>Checklist</SectionTitle>
+              <List>
+                {t.checklist.map((c, i) => (
+                  <button key={i} onClick={() => toggleItem(i, !c.done)} className="flex min-h-13 w-full items-center gap-3 px-4 py-3 text-left active:bg-soft">
+                    <span className={clsx('flex h-6 w-6 shrink-0 items-center justify-center rounded-full border', c.done ? 'border-accent bg-accent text-accent-fg' : 'border-line-strong')}>{c.done && <Check className="h-3.5 w-3.5" />}</span>
+                    <span className={clsx(c.done && 'text-muted line-through')}>{c.text}</span>
+                  </button>
+                ))}
+              </List>
+            </>
+          )}
+          <SectionTitle action={<button className="inline-flex items-center gap-1" onClick={() => fileRef.current?.click()} disabled={uploading}><Paperclip className="h-4 w-4" />{uploading ? 'Uploading…' : 'Attach'}</button>}>Files</SectionTitle>
+          <input ref={fileRef} type="file" hidden accept="image/*,application/pdf,text/plain" onChange={(e) => { const f = e.target.files?.[0]; if (f) upload(f); e.target.value = '' }} />
+          {(attQ.data ?? []).length === 0 ? <p className="px-1 text-sm text-muted">No files yet. Attach a permission slip, photo or PDF.</p> : (
+            <List>{(attQ.data ?? []).map((a) => (
+              <div key={a.id} className="flex min-h-14 items-center gap-3 px-4">
+                <FileText className="h-5 w-5 text-muted" />
+                <button className="min-w-0 flex-1 truncate text-left font-medium" onClick={() => openFile(a)}>{a.file_name}</button>
+                {(a.uploaded_by_member_id === me?.id || isAdmin) && <button aria-label="Remove file" onClick={() => removeFile(a)} className="p-2 text-muted hover:text-danger"><Trash2 className="h-4 w-4" /></button>}
+              </div>
+            ))}</List>
+          )}
+        </div>
+      )}
+
+      {tab === 'chat' && (
+        <div className="space-y-2.5 pt-4">
+          {(comQ.data ?? []).length === 0 && <p className="py-4 text-center text-sm text-muted">No messages yet.</p>}
+          {(comQ.data ?? []).map((c) => {
+            const who = memberById(c.author_member_id)
+            const own = c.author_member_id === me?.id
+            return (
+              <div key={c.id} className={clsx('flex items-end gap-2', own && 'flex-row-reverse')}>
+                <Avatar member={who} size={26} />
+                <div className={clsx('max-w-[78%] rounded-[22px] px-4 py-2.5', own ? 'bg-accent text-accent-fg' : 'glass')}>
+                  <div className="whitespace-pre-line text-[15px]">{c.body}</div>
+                  <div className="mt-0.5 text-[11px] opacity-60">{who?.display_name} · {fmtWhen(c.created_at, tz)}</div>
+                </div>
+              </div>
+            )
+          })}
+          <div className="flex gap-2 pt-2">
+            <input className="input" placeholder="Message…" value={comment} onChange={(e) => setComment(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && sendComment()} />
+            <button aria-label="Send" onClick={sendComment} disabled={!comment.trim()} className="flex h-13 w-13 shrink-0 items-center justify-center rounded-full bg-accent text-accent-fg disabled:opacity-40"><Send className="h-5 w-5" /></button>
+          </div>
+        </div>
+      )}
+
+      {tab === 'history' && (
+        <ol className="relative ml-2 mt-5 border-l border-line pl-5">
+          {(actQ.data ?? []).map((a) => {
+            const who = memberById(a.actor_member_id)
+            const target = a.details?.member as string | undefined
+            return (
+              <li key={a.id} className="mb-4">
+                <span className="absolute -left-[5px] mt-1.5 h-2.5 w-2.5 rounded-full bg-accent" />
+                <div className="text-[15px]"><span className="font-medium">{who?.display_name ?? ''}</span> {ACTION_TEXT[a.action] ?? a.action}{target ? ` ${target}` : ''}
+                  {typeof a.details?.message === 'string' && a.details.message && <span className="text-muted"> — “{a.details.message as string}”</span>}</div>
+                <div className="text-xs text-muted">{fmtWhen(a.created_at, tz)}</div>
+              </li>
+            )
+          })}
+        </ol>
+      )}
+
+      <Sheet open={sheet === 'more'} onClose={() => setSheet(null)} title="Actions">
+        <List>
+          {more.map((m) => (
+            <ListRow key={m.label} icon={m.icon} chevron={false} label={<span className={clsx(m.danger && 'text-danger')}>{m.label}</span>} onClick={() => { setSheet(null); m.run() }} />
+          ))}
+        </List>
+      </Sheet>
       <AskSheet open={sheet === 'ask' || sheet === 'transfer'} transfer={sheet === 'transfer'} task={t} end={end} onClose={() => setSheet(null)} />
       <MessageSheet open={sheet === 'decline'} title="Decline request" placeholder="Sorry, I’m stuck at work" button="Decline" onClose={() => setSheet(null)}
         onSend={async (m) => { await respond.mutateAsync({ p_request: myReq!.id, p_action: 'decline', p_message: m || null }); toast.success('Declined — they’ve been told') }} />

@@ -1,7 +1,16 @@
 import clsx from 'clsx'
-import { X, Loader2 } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Loader2 } from 'lucide-react'
 import { useEffect, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import { Link, useNavigate } from 'react-router'
+import { Toaster } from 'sonner'
 import type { Member, TaskStatus } from '../lib/types'
+import { getTheme, useTheme, type ThemePref } from '../app/theme'
+
+export function ThemedToaster() {
+  const dark = typeof document !== 'undefined' && document.documentElement.classList.contains('dark')
+  return <Toaster position="top-center" theme={getTheme() === 'system' ? (dark ? 'dark' : 'light') : getTheme() as 'light' | 'dark'}
+    toastOptions={{ className: '!rounded-full !border-0 !bg-accent !text-accent-fg !shadow-lg' }} />
+}
 
 export function Button({ variant = 'primary', size = 'md', loading, className, children, disabled, ...rest }:
   ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'secondary' | 'ghost' | 'danger' | 'soft'; size?: 'sm' | 'md' | 'lg'; loading?: boolean }) {
@@ -10,15 +19,14 @@ export function Button({ variant = 'primary', size = 'md', loading, className, c
       {...rest}
       disabled={disabled || loading}
       className={clsx(
-        'inline-flex items-center justify-center gap-2 rounded-xl font-semibold transition active:scale-[.98] disabled:opacity-50 disabled:active:scale-100',
-        size === 'sm' && 'min-h-9 px-3 text-sm',
-        size === 'md' && 'min-h-11 px-4 text-[15px]',
-        size === 'lg' && 'min-h-14 px-5 text-base',
-        variant === 'primary' && 'bg-brand-500 text-white shadow-sm hover:bg-brand-600',
-        variant === 'secondary' && 'bg-white text-stone-800 ring-1 ring-stone-200 hover:bg-stone-50 dark:bg-stone-800 dark:text-stone-100 dark:ring-stone-700',
-        variant === 'ghost' && 'text-stone-700 hover:bg-stone-100 dark:text-stone-200 dark:hover:bg-stone-800',
-        variant === 'danger' && 'bg-red-600 text-white hover:bg-red-700',
-        variant === 'soft' && 'bg-brand-50 text-brand-700 hover:bg-brand-100 dark:bg-brand-700/20 dark:text-brand-200',
+        'inline-flex items-center justify-center gap-2 rounded-full font-semibold transition active:scale-[.97] disabled:opacity-40 disabled:active:scale-100',
+        size === 'sm' && 'min-h-9 px-4 text-sm',
+        size === 'md' && 'min-h-11 px-5 text-[15px]',
+        size === 'lg' && 'min-h-14 px-6 text-base',
+        variant === 'primary' && 'bg-accent text-accent-fg',
+        (variant === 'secondary' || variant === 'soft') && 'glass text-ink',
+        variant === 'ghost' && 'text-ink hover:bg-soft',
+        variant === 'danger' && 'glass text-danger',
         className,
       )}
     >
@@ -29,14 +37,14 @@ export function Button({ variant = 'primary', size = 'md', loading, className, c
 }
 
 export function Card({ className, children, onClick }: { className?: string; children: ReactNode; onClick?: () => void }) {
-  return <div onClick={onClick} className={clsx('card', onClick && 'cursor-pointer active:scale-[.995] transition', className)}>{children}</div>
+  return <div onClick={onClick} className={clsx('card', onClick && 'cursor-pointer transition active:scale-[.99]', className)}>{children}</div>
 }
 
 export function SectionTitle({ children, action }: { children: ReactNode; action?: ReactNode }) {
   return (
-    <div className="mb-2 mt-6 flex items-center justify-between px-1">
-      <h2 className="text-[13px] font-bold uppercase tracking-wide text-stone-500 dark:text-stone-400">{children}</h2>
-      {action}
+    <div className="mb-3 mt-8 flex items-center justify-between px-1">
+      <h2 className="text-[17px] font-semibold tracking-tight">{children}</h2>
+      {action && <div className="text-sm font-medium text-muted">{action}</div>}
     </div>
   )
 }
@@ -51,15 +59,16 @@ export function Sheet({ open, onClose, title, children, footer }: { open: boolea
   }, [open, onClose])
   if (!open) return null
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center" role="dialog" aria-modal="true" aria-label={title}>
-      <div className="absolute inset-0 bg-stone-900/40 backdrop-blur-[2px]" onClick={onClose} />
-      <div className="sheet-in relative flex max-h-[92dvh] w-full max-w-lg flex-col rounded-t-3xl bg-cream shadow-xl sm:rounded-3xl dark:bg-stone-900">
-        <div className="flex items-center justify-between px-5 pb-2 pt-4">
-          <h3 className="text-lg font-bold">{title}</h3>
-          <button onClick={onClose} aria-label="Close" className="rounded-full p-2 hover:bg-stone-200/60 dark:hover:bg-stone-800"><X className="h-5 w-5" /></button>
+    <div className="fixed inset-0 z-50 flex items-end justify-center" role="dialog" aria-modal="true" aria-label={title}>
+      <div className="fade-in absolute inset-0 bg-black/30 backdrop-blur-[3px]" onClick={onClose} />
+      <div className="sheet-in relative flex max-h-[92dvh] w-full max-w-md flex-col rounded-t-[32px] bg-surface-solid/95 ring-1 ring-line backdrop-blur-2xl">
+        <div className="mx-auto mt-2.5 h-1.5 w-10 rounded-full bg-line-strong" />
+        <div className="flex items-center justify-between px-6 pb-2 pt-3">
+          <h3 className="text-xl font-semibold tracking-tight">{title}</h3>
+          <button onClick={onClose} className="rounded-full px-3 py-1.5 text-sm font-medium text-muted hover:bg-soft">Close</button>
         </div>
-        <div className="flex-1 overflow-y-auto px-5 pb-4">{children}</div>
-        {footer && <div className="safe-bottom border-t border-stone-200/70 px-5 py-3 dark:border-stone-800">{footer}</div>}
+        <div className="flex-1 overflow-y-auto px-6 pb-5">{children}</div>
+        {footer && <div className="safe-bottom px-6 pb-4 pt-2">{footer}</div>}
       </div>
     </div>
   )
@@ -71,33 +80,31 @@ export function Avatar({ member, size = 32, ring }: { member?: Pick<Member, 'dis
   return (
     <span
       title={name}
-      className={clsx('inline-flex shrink-0 items-center justify-center rounded-full font-bold text-white', ring && 'ring-2 ring-white dark:ring-stone-900')}
-      style={{ width: size, height: size, background: member?.color ?? '#A8A29E', fontSize: size * 0.38 }}
+      className={clsx('inline-flex shrink-0 items-center justify-center rounded-full font-semibold text-white', ring && 'ring-2 ring-canvas')}
+      style={{ width: size, height: size, background: member?.color ?? '#A1A1AA', fontSize: size * 0.38 }}
     >{initials}</span>
   )
 }
 
-export function Badge({ children, tone = 'stone', className }: { children: ReactNode; tone?: 'stone' | 'green' | 'amber' | 'red' | 'blue' | 'brand' | 'violet'; className?: string }) {
+type Tone = 'stone' | 'green' | 'amber' | 'red' | 'blue' | 'brand' | 'violet'
+const DOT: Record<Tone, string> = { stone: 'bg-muted', green: 'bg-ok', amber: 'bg-warn', red: 'bg-danger', blue: 'bg-sky-500', brand: 'bg-accent', violet: 'bg-violet-500' }
+
+export function Badge({ children, tone = 'stone', className }: { children: ReactNode; tone?: Tone; className?: string }) {
   return (
-    <span className={clsx('inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold', {
-      stone: 'bg-stone-100 text-stone-700 dark:bg-stone-800 dark:text-stone-300',
-      green: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300',
-      amber: 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300',
-      red: 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300',
-      blue: 'bg-sky-100 text-sky-800 dark:bg-sky-900/40 dark:text-sky-300',
-      brand: 'bg-brand-100 text-brand-700 dark:bg-brand-700/30 dark:text-brand-200',
-      violet: 'bg-violet-100 text-violet-800 dark:bg-violet-900/40 dark:text-violet-300',
-    }[tone], className)}>{children}</span>
+    <span className={clsx('inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-soft px-2.5 py-1 text-xs font-medium text-ink', className)}>
+      {tone !== 'stone' && <span className={clsx('h-1.5 w-1.5 rounded-full', DOT[tone])} />}
+      {children}
+    </span>
   )
 }
 
-const STATUS: Record<TaskStatus, [string, 'stone' | 'green' | 'amber' | 'red' | 'blue' | 'brand' | 'violet']> = {
-  unassigned: ['Needs someone', 'amber'],
-  requested: ['Waiting for answer', 'blue'],
+export const STATUS: Record<TaskStatus, [string, Tone]> = {
+  unassigned: ['Open', 'amber'],
+  requested: ['Waiting', 'blue'],
   accepted: ['Accepted', 'green'],
   in_progress: ['In progress', 'violet'],
   completed: ['Done', 'stone'],
-  declined: ['Declined — needs someone', 'red'],
+  declined: ['Declined', 'red'],
   overdue: ['Overdue', 'red'],
   cancelled: ['Cancelled', 'stone'],
 }
@@ -105,16 +112,20 @@ export function StatusBadge({ status }: { status: TaskStatus }) {
   const [label, tone] = STATUS[status]
   return <Badge tone={tone}>{label}</Badge>
 }
+export function StatusDot({ status }: { status: TaskStatus }) {
+  const [label, tone] = STATUS[status]
+  return <span className="inline-flex items-center gap-1.5"><span className={clsx('h-1.5 w-1.5 rounded-full', DOT[tone])} />{label}</span>
+}
 
 export function Chip({ active, onClick, children, color }: { active?: boolean; onClick?: () => void; children: ReactNode; color?: string }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className={clsx('inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-sm font-semibold transition',
-        active ? 'bg-stone-900 text-white dark:bg-white dark:text-stone-900' : 'bg-white text-stone-700 ring-1 ring-stone-200 hover:bg-stone-50 dark:bg-stone-900 dark:text-stone-200 dark:ring-stone-700')}
+      className={clsx('inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full px-4 text-sm font-medium transition',
+        active ? 'bg-accent text-accent-fg' : 'glass text-ink')}
     >
-      {color && <span className="h-2.5 w-2.5 rounded-full" style={{ background: color }} />}
+      {color && <span className="h-2 w-2 rounded-full" style={{ background: color }} />}
       {children}
     </button>
   )
@@ -122,21 +133,21 @@ export function Chip({ active, onClick, children, color }: { active?: boolean; o
 
 export function Empty({ icon, title, children, action }: { icon?: ReactNode; title: string; children?: ReactNode; action?: ReactNode }) {
   return (
-    <div className="flex flex-col items-center rounded-2xl border border-dashed border-stone-300 px-6 py-8 text-center dark:border-stone-700">
-      {icon && <div className="mb-2 text-stone-400">{icon}</div>}
+    <div className="flex flex-col items-center px-6 py-10 text-center">
+      {icon && <div className="mb-3 flex h-14 w-14 items-center justify-center rounded-full bg-soft text-muted [&_svg]:h-6 [&_svg]:w-6">{icon}</div>}
       <p className="font-semibold">{title}</p>
-      {children && <p className="muted mt-1 text-sm">{children}</p>}
-      {action && <div className="mt-4">{action}</div>}
+      {children && <p className="mt-1 max-w-xs text-sm text-muted">{children}</p>}
+      {action && <div className="mt-5">{action}</div>}
     </div>
   )
 }
 
 export function Field({ label, children, hint }: { label: string; children: ReactNode; hint?: ReactNode }) {
   return (
-    <label className="mb-3 block">
+    <label className="mb-4 block">
       <span className="label">{label}</span>
       {children}
-      {hint && <span className="muted mt-1 block text-xs">{hint}</span>}
+      {hint && <span className="ml-2 mt-1.5 block text-xs text-muted">{hint}</span>}
     </label>
   )
 }
@@ -146,16 +157,16 @@ export function Toggle({ checked, onChange, label, description }: { checked: boo
     <label className="flex min-h-12 cursor-pointer items-center justify-between gap-4 py-2">
       <span>
         <span className="block font-medium">{label}</span>
-        {description && <span className="muted block text-sm">{description}</span>}
+        {description && <span className="block text-sm text-muted">{description}</span>}
       </span>
       <button
         type="button"
         role="switch"
         aria-checked={checked}
         onClick={() => onChange(!checked)}
-        className={clsx('relative h-7 w-12 shrink-0 rounded-full transition', checked ? 'bg-brand-500' : 'bg-stone-300 dark:bg-stone-700')}
+        className={clsx('relative h-[30px] w-[50px] shrink-0 rounded-full transition', checked ? 'bg-accent' : 'bg-line-strong')}
       >
-        <span className={clsx('absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition', checked ? 'left-[22px]' : 'left-0.5')} />
+        <span className={clsx('absolute top-[3px] h-6 w-6 rounded-full bg-white shadow transition-all dark:bg-canvas', checked ? 'left-[23px] dark:bg-black' : 'left-[3px] dark:bg-zinc-300')} />
       </button>
     </label>
   )
@@ -163,11 +174,24 @@ export function Toggle({ checked, onChange, label, description }: { checked: boo
 
 export function Segmented<T extends string>({ value, onChange, options }: { value: T; onChange: (v: T) => void; options: { value: T; label: string }[] }) {
   return (
-    <div className="flex rounded-xl bg-stone-200/70 p-1 dark:bg-stone-800">
+    <div className="flex rounded-full bg-soft p-1">
       {options.map((o) => (
         <button key={o.value} type="button" onClick={() => onChange(o.value)}
-          className={clsx('min-h-9 flex-1 rounded-lg px-2 text-sm font-semibold transition',
-            value === o.value ? 'bg-white shadow-sm dark:bg-stone-700' : 'text-stone-600 dark:text-stone-300')}>
+          className={clsx('min-h-9 flex-1 whitespace-nowrap rounded-full px-3 text-sm font-medium transition',
+            value === o.value ? 'bg-surface-solid text-ink shadow-sm' : 'text-muted')}>
+          {o.label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+export function Tabs<T extends string>({ value, onChange, options }: { value: T; onChange: (v: T) => void; options: { value: T; label: string }[] }) {
+  return (
+    <div className="flex gap-6 border-b border-line px-1">
+      {options.map((o) => (
+        <button key={o.value} type="button" onClick={() => onChange(o.value)}
+          className={clsx('-mb-px border-b-2 pb-2.5 text-[15px] font-medium transition', value === o.value ? 'border-accent text-ink' : 'border-transparent text-muted')}>
           {o.label}
         </button>
       ))}
@@ -176,17 +200,69 @@ export function Segmented<T extends string>({ value, onChange, options }: { valu
 }
 
 export function Spinner({ label = 'Loading…' }: { label?: string }) {
-  return <div className="muted flex items-center justify-center gap-2 py-10 text-sm"><Loader2 className="h-5 w-5 animate-spin" />{label}</div>
+  return <div className="flex items-center justify-center gap-2 py-10 text-sm text-muted"><Loader2 className="h-5 w-5 animate-spin" />{label}</div>
 }
 
-export function PageHeader({ title, subtitle, action }: { title: string; subtitle?: ReactNode; action?: ReactNode }) {
+export function IconButton({ onClick, label, children, to }: { onClick?: () => void; label: string; children: ReactNode; to?: string }) {
+  const cls = 'glass relative inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-ink transition active:scale-95 [&_svg]:h-5 [&_svg]:w-5'
+  return to ? <Link to={to} aria-label={label} className={cls}>{children}</Link> : <button type="button" aria-label={label} onClick={onClick} className={cls}>{children}</button>
+}
+
+export function PageHeader({ title, subtitle, action, back }: { title: string; subtitle?: ReactNode; action?: ReactNode; back?: boolean | string }) {
+  const nav = useNavigate()
   return (
-    <div className="flex items-end justify-between gap-3 pb-2 pt-2">
-      <div>
-        <h1 className="text-[28px] font-extrabold leading-tight tracking-tight">{title}</h1>
-        {subtitle && <p className="muted text-sm">{subtitle}</p>}
+    <div className="pb-4 pt-3">
+      {back && (
+        <div className="mb-4">
+          <IconButton label="Back" onClick={() => (typeof back === 'string' ? nav(back) : nav(-1))}><ChevronLeft /></IconButton>
+        </div>
+      )}
+      <div className="flex items-end justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="text-[32px] font-semibold leading-tight tracking-tight">{title}</h1>
+          {subtitle && <p className="mt-0.5 text-[15px] text-muted">{subtitle}</p>}
+        </div>
+        {action}
       </div>
-      {action}
     </div>
   )
+}
+
+export function List({ children, className }: { children: ReactNode; className?: string }) {
+  return <div className={clsx('glass divide-y divide-line overflow-hidden rounded-[24px]', className)}>{children}</div>
+}
+
+export function ListRow({ icon, label, sub, to, onClick, right, chevron = true }: { icon?: ReactNode; label: ReactNode; sub?: ReactNode; to?: string; onClick?: () => void; right?: ReactNode; chevron?: boolean }) {
+  const inner = (
+    <>
+      {icon && <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-soft [&_svg]:h-[18px] [&_svg]:w-[18px]">{icon}</span>}
+      <span className="min-w-0 flex-1">
+        <span className="block truncate font-medium">{label}</span>
+        {sub && <span className="block truncate text-sm text-muted">{sub}</span>}
+      </span>
+      {right}
+      {chevron && (to || onClick) && <ChevronRight className="h-4 w-4 shrink-0 text-muted" />}
+    </>
+  )
+  const cls = 'flex min-h-14 w-full items-center gap-3 px-4 py-2.5 text-left transition active:bg-soft'
+  if (to) return <Link to={to} className={cls}>{inner}</Link>
+  if (onClick) return <button type="button" onClick={onClick} className={cls}>{inner}</button>
+  return <div className={cls}>{inner}</div>
+}
+
+export function IconTile({ icon, label, sub, onClick, active, disabled }: { icon: ReactNode; label: string; sub?: string; onClick?: () => void; active?: boolean; disabled?: boolean }) {
+  return (
+    <button type="button" onClick={onClick} disabled={disabled}
+      className={clsx('flex min-h-[92px] w-full flex-col items-center justify-center gap-1.5 rounded-[22px] px-2 py-3 text-center text-[13px] font-medium transition active:scale-95 disabled:opacity-40',
+        active ? 'bg-accent text-accent-fg' : 'glass text-ink')}>
+      <span className="text-2xl leading-none [&_svg]:h-6 [&_svg]:w-6">{icon}</span>
+      <span className="leading-tight">{label}</span>
+      {sub && <span className={clsx('text-[11px] font-normal leading-tight', active ? 'opacity-70' : 'text-muted')}>{sub}</span>}
+    </button>
+  )
+}
+
+export function ThemePicker() {
+  const [pref, setPref] = useTheme()
+  return <Segmented<ThemePref> value={pref} onChange={setPref} options={[{ value: 'system', label: 'Auto' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }]} />
 }

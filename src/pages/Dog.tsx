@@ -2,13 +2,12 @@ import clsx from 'clsx'
 import { format } from 'date-fns'
 import { Clock, HandHelping, Plus, Settings2, Trash2 } from 'lucide-react'
 import { useState } from 'react'
-import { Link } from 'react-router'
 import { toast } from 'sonner'
 import { useQueryClient } from '@tanstack/react-query'
 import { useHH, useNow } from '../app/household'
-import { Avatar, Button, Card, Chip, Empty, Field, PageHeader, SectionTitle, Sheet, Spinner } from '../components/ui'
+import { Avatar, Button, Chip, Empty, Field, IconButton, IconTile, List, PageHeader, SectionTitle, Sheet, Spinner } from '../components/ui'
 import { AvailabilityPanel } from '../components/tasks'
-import { CareIcon, POTTY_OPTIONS, PottyButtons, PottyStatusLine, useLogCare } from '../components/dog'
+import { CareIcon, POTTY_OPTIONS, PottyButtons, useLogCare } from '../components/dog'
 import { useDogLogs, usePetStatus } from '../lib/queries'
 import { supabase } from '../lib/supabase'
 import { errorMessage, must, showError } from '../lib/errors'
@@ -41,7 +40,7 @@ export default function DogPage() {
   return (
     <div>
       <PageHeader title={pet.name} subtitle={[pet.breed, 'Dog care'].filter(Boolean).join(' · ')}
-        action={isAdmin && <Link to="/settings/household" className="rounded-full p-2.5 hover:bg-stone-200/60" aria-label="Potty interval settings"><Settings2 className="h-5 w-5" /></Link>} />
+        action={isAdmin && <IconButton to="/settings/household" label="Potty interval settings"><Settings2 /></IconButton>} />
       {pets.length > 1 && <div className="mb-3 flex gap-2">{pets.map((p) => <Chip key={p.id} active={p.id === pet.id} onClick={() => setPetId(p.id)}>{p.name}</Chip>)}</div>}
       <PetView pet={pet} />
     </div>
@@ -67,73 +66,69 @@ function PetView({ pet }: { pet: Pet }) {
   }
 
   const logs = logsQ.data ?? []
-  const groups = new Map<string, typeof logs>()
-  for (const l of logs) { const k = fmtDay(inTz(l.occurred_at, tz), tz); groups.set(k, [...(groups.get(k) ?? []), l]) }
 
+  const [showAll, setShowAll] = useState(false)
+  const shown = showAll ? logs : logs.slice(0, 5)
   return (
     <>
-      <Card className={clsx('flex flex-col items-center gap-3 py-6', st?.is_overdue && 'ring-2 ring-red-300 dark:ring-red-800')}>
+      <div className="flex flex-col items-center pb-2 pt-4">
         <Ring fraction={fraction} overdue={c.overdue}>
           <div className="text-center">
-            <div className={clsx('text-3xl font-extrabold tabular-nums', c.overdue && 'text-red-600')}>{st?.next_reminder_at ? c.label.replace(' overdue', '') : '—'}</div>
-            <div className="muted text-xs font-semibold uppercase">{!st?.next_reminder_at ? 'no breaks yet' : c.overdue ? 'overdue' : st.retry_due_at ? 'until retry' : 'until next potty'}</div>
+            <div className={clsx('text-[40px] font-semibold leading-none tracking-tight tabular-nums', c.overdue && 'text-danger')}>{st?.next_reminder_at ? c.label.replace(' overdue', '') : '—'}</div>
+            <div className="mt-2 text-sm text-muted">{!st?.next_reminder_at ? 'no breaks yet' : c.overdue ? 'overdue' : st.retry_due_at ? 'until retry' : 'until next potty'}</div>
           </div>
         </Ring>
-        <div className="w-full"><PottyStatusLine status={st} pet={pet} /></div>
-      </Card>
-
-      <SectionTitle>Potty break — just now</SectionTitle>
-      <PottyButtons pet={pet} big />
-      <div className="mt-2 flex gap-2">
-        <Button variant="ghost" size="sm" onClick={() => setSheet('earlier')}><Clock className="h-4 w-4" />It was earlier…</Button>
-        <Button variant="ghost" size="sm" onClick={() => setSheet('assign')}><HandHelping className="h-4 w-4" />Ask someone to take the next one</Button>
+        <p className="mt-5 text-center text-sm text-muted">
+          {st?.last_success_at ? <>Last potty {fmtTime(st.last_success_at, tz)} · {relative(st.last_success_at, now)}{memberById(st.last_success_by) && <> by {memberById(st.last_success_by)!.display_name}</>}</> : `Log ${pet.name}’s first potty break below`}
+          {st?.next_reminder_at && <><br />{st.retry_due_at ? 'Retry' : 'Due'} at {fmtTime(st.next_reminder_at, tz)}</>}
+        </p>
       </div>
 
-      <SectionTitle>Other care</SectionTitle>
-      <div className="grid grid-cols-3 gap-2">
+      <SectionTitle>Potty break</SectionTitle>
+      <PottyButtons pet={pet} big />
+      <div className="mt-3 flex justify-center gap-5 text-sm font-medium text-muted">
+        <button onClick={() => setSheet('earlier')} className="inline-flex items-center gap-1.5 py-1"><Clock className="h-4 w-4" />It was earlier</button>
+        <button onClick={() => setSheet('assign')} className="inline-flex items-center gap-1.5 py-1"><HandHelping className="h-4 w-4" />Ask someone</button>
+      </div>
+
+      <SectionTitle>Care</SectionTitle>
+      <div className="no-scrollbar -mx-5 flex gap-2.5 overflow-x-auto px-5 pb-1">
         {CARE.map(({ type, label }) => {
           const last = type === 'walk' ? st?.last_walk_at : type === 'feed' ? st?.last_feed_at : type === 'water' ? st?.last_water_at : type === 'medication' ? st?.last_medication_at : null
           return (
-            <button key={type} disabled={!!busy} onClick={() => type === 'custom' ? setSheet('custom') : log(pet, type)}
-              className={clsx('flex min-h-20 flex-col items-center justify-center rounded-2xl bg-white text-sm font-semibold ring-1 ring-stone-200 active:scale-95 disabled:opacity-50 dark:bg-stone-900 dark:ring-stone-800', busy === type && 'pulse-soft')}>
-              <span className="text-2xl"><CareIcon type={type} /></span>{label}
-              {last && <span className="muted text-[11px] font-normal">{relative(last, now)}</span>}
-            </button>
+            <div key={type} className={clsx('w-[88px] shrink-0', busy === type && 'pulse-soft')}>
+              <IconTile icon={<CareIcon type={type} />} label={label} sub={last ? relative(last, now) : undefined} disabled={!!busy}
+                onClick={() => type === 'custom' ? setSheet('custom') : log(pet, type)} />
+            </div>
           )
         })}
       </div>
       {(pet.feeding_notes || pet.medication_notes) && (
-        <Card className="mt-3 text-sm">
-          {pet.feeding_notes && <p><b>Feeding:</b> {pet.feeding_notes}</p>}
-          {pet.medication_notes && <p className="mt-1"><b>Medicine:</b> {pet.medication_notes}</p>}
-        </Card>
+        <div className="mt-3 px-1 text-sm text-muted">
+          {pet.feeding_notes && <p><span className="text-ink">Feeding:</span> {pet.feeding_notes}</p>}
+          {pet.medication_notes && <p className="mt-1"><span className="text-ink">Medicine:</span> {pet.medication_notes}</p>}
+        </div>
       )}
 
-      <SectionTitle>History</SectionTitle>
-      {logsQ.isLoading ? <Spinner /> : logs.length === 0 ? <Empty title="Nothing logged yet">Tap a button above each time {pet.name} goes out, eats or gets a walk.</Empty> : (
-        [...groups.entries()].map(([day, items]) => (
-          <div key={day} className="mb-3">
-            <div className="muted mb-1 px-1 text-xs font-bold uppercase">{day}</div>
-            <div className="card divide-y divide-stone-100 p-0 dark:divide-stone-800">
-              {items.map((l) => {
-                const who = memberById(l.done_by_member_id)
-                const potty = POTTY_OPTIONS.find((o) => o.value === l.potty_result)
-                return (
-                  <div key={l.id} className="flex min-h-12 items-center gap-3 px-4 py-2">
-                    <span className="w-16 text-sm font-semibold tabular-nums">{fmtTime(l.occurred_at, tz)}</span>
-                    <span className="text-lg">{potty ? potty.emoji : <CareIcon type={l.care_type} />}</span>
-                    <span className="min-w-0 flex-1 text-sm">
-                      <b>{l.care_type === 'potty' ? (l.success ? `Potty — ${potty?.label}` : 'Went out, didn’t go') : l.custom_label ?? l.care_type[0].toUpperCase() + l.care_type.slice(1)}</b>
-                      {l.notes && <span className="muted"> · {l.notes}</span>}
-                    </span>
-                    {who && <Avatar member={who} size={24} />}
-                    {(l.created_by === me?.user_id || isAdmin) && <button aria-label="Remove entry" onClick={() => undo(l.id)} className="p-1.5 text-stone-300 hover:text-red-600"><Trash2 className="h-4 w-4" /></button>}
-                  </div>
-                )
-              })}
-            </div>
-          </div>
-        ))
+      <SectionTitle action={logs.length > 5 && <button onClick={() => setShowAll(!showAll)}>{showAll ? 'Show less' : 'Show all'}</button>}>History</SectionTitle>
+      {logsQ.isLoading ? <Spinner /> : logs.length === 0 ? <div className="card"><Empty title="Nothing logged yet">Tap a button above each time {pet.name} goes out, eats or gets a walk.</Empty></div> : (
+        <List>
+          {shown.map((l) => {
+            const who = memberById(l.done_by_member_id)
+            const potty = POTTY_OPTIONS.find((o) => o.value === l.potty_result)
+            return (
+              <div key={l.id} className="flex min-h-14 items-center gap-3 px-4 py-2.5">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-soft text-lg">{potty ? potty.emoji : <CareIcon type={l.care_type} />}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-medium">{l.care_type === 'potty' ? (l.success ? `Potty · ${potty?.label}` : 'Went out, didn’t go') : l.custom_label ?? l.care_type[0].toUpperCase() + l.care_type.slice(1)}</span>
+                  <span className="block truncate text-[13px] text-muted">{fmtDay(inTz(l.occurred_at, tz), tz)} · {fmtTime(l.occurred_at, tz)}{l.notes && ` · ${l.notes}`}</span>
+                </span>
+                {who && <Avatar member={who} size={26} />}
+                {(l.created_by === me?.user_id || isAdmin) && <button aria-label="Remove entry" onClick={() => undo(l.id)} className="p-1.5 text-muted hover:text-danger"><Trash2 className="h-4 w-4" /></button>}
+              </div>
+            )
+          })}
+        </List>
       )}
 
       <EarlierSheet open={sheet === 'earlier'} pet={pet} onClose={() => setSheet(null)} members={members.map((m) => ({ id: m.id, name: m.display_name }))} />
@@ -146,11 +141,11 @@ function PetView({ pet }: { pet: Pet }) {
 function Ring({ fraction, overdue, children }: { fraction: number; overdue: boolean; children: React.ReactNode }) {
   const r = 70, circ = 2 * Math.PI * r
   return (
-    <div className="relative h-44 w-44">
+    <div className="relative h-60 w-60">
       <svg viewBox="0 0 160 160" className="h-full w-full -rotate-90">
-        <circle cx="80" cy="80" r={r} fill="none" strokeWidth="12" className="stroke-stone-100 dark:stroke-stone-800" />
-        <circle cx="80" cy="80" r={r} fill="none" strokeWidth="12" strokeLinecap="round"
-          className={overdue ? 'stroke-red-500' : fraction < 0.2 ? 'stroke-amber-500' : 'stroke-emerald-500'}
+        <circle cx="80" cy="80" r={r} fill="none" strokeWidth="6" className="stroke-line" />
+        <circle cx="80" cy="80" r={r} fill="none" strokeWidth="6" strokeLinecap="round"
+          className={overdue ? 'stroke-danger' : 'stroke-accent'}
           strokeDasharray={circ} strokeDashoffset={overdue ? 0 : circ * (1 - fraction)} style={{ transition: 'stroke-dashoffset .6s' }} />
       </svg>
       <div className="absolute inset-0 flex items-center justify-center">{children}</div>

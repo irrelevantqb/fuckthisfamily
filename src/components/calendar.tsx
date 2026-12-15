@@ -31,7 +31,7 @@ function ConflictWarning({ memberId, from, to, ignoreId }: { memberId: string | 
   }, [hid, memberId, from, to, ignoreId])
   if (!items.length) return null
   return (
-    <div className="mb-3 flex gap-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-900/30 dark:text-amber-200">
+    <div className="mb-3 flex gap-2 rounded-2xl bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-900/30 dark:text-amber-200">
       <AlertTriangle className="h-4 w-4 shrink-0" />
       <div><b>Conflicts:</b> {items.map((c) => `${c.title} (${fmtTime(c.starts_at, tz)}–${fmtTime(c.ends_at, tz)})`).join(', ')}</div>
     </div>
@@ -166,7 +166,7 @@ export function BlockSheet({ open, onClose, memberId, defaultDate }: { open: boo
       <div className="mb-3 grid grid-cols-3 gap-2">
         {([['unavailable', 'Unavailable'], ['busy', 'Busy'], ['available', 'Available (override)']] as const).map(([s, l]) => (
           <button key={s} type="button" onClick={() => setF({ ...f, state: s })}
-            className={`min-h-11 rounded-xl px-2 text-sm font-semibold ring-1 ${f.state === s ? 'bg-brand-500 text-white ring-brand-500' : 'bg-white ring-stone-200 dark:bg-stone-800 dark:ring-stone-700'}`}>{l}</button>
+            className={`min-h-11 rounded-2xl px-2 text-sm font-semibold ring-1 ${f.state === s ? 'bg-accent text-accent-fg ring-accent' : 'bg-surface ring-line'}`}>{l}</button>
         ))}
       </div>
       {f.state === 'available' && <p className="muted -mt-1 mb-3 text-xs">Use this for a one-off change (e.g. a day off) — it overrides your weekly schedule for this window without editing it.</p>}

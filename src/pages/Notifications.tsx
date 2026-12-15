@@ -32,10 +32,10 @@ export default function NotificationsPage() {
       {isLoading ? <Spinner /> : !data?.length ? (
         <Empty icon={<Bell className="h-8 w-8" />} title="No notifications yet">Requests, reminders and daily briefings will appear here.</Empty>
       ) : (
-        <div className="card divide-y divide-stone-100 p-0 dark:divide-stone-800">
+        <div className="card divide-y divide-line p-0">
           {data.map((n) => (
-            <button key={n.id} onClick={() => n.url && nav(n.url)} className={clsx('flex w-full items-start gap-3 px-4 py-3 text-left', !n.read_at && 'bg-brand-50/60 dark:bg-brand-700/10')}>
-              <span className={clsx('mt-1.5 h-2 w-2 shrink-0 rounded-full', n.read_at ? 'bg-transparent' : 'bg-brand-500')} />
+            <button key={n.id} onClick={() => n.url && nav(n.url)} className={clsx('flex w-full items-start gap-3 px-4 py-3 text-left', !n.read_at && 'bg-soft')}>
+              <span className={clsx('mt-1.5 h-2 w-2 shrink-0 rounded-full', n.read_at ? 'bg-transparent' : 'bg-accent')} />
               <span className="min-w-0 flex-1">
                 <span className="block font-semibold">{n.title}</span>
                 {n.body && <span className="muted block whitespace-pre-line text-sm">{n.body}</span>}

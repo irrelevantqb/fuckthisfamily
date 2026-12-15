@@ -1,5 +1,5 @@
 import clsx from 'clsx'
-import { AlertTriangle, Bus, Car, CheckCircle2, Clock, Dog, MapPin, Repeat, ShoppingBag, Sparkles, Stethoscope, UserRound, Wrench } from 'lucide-react'
+import { AlertTriangle, Bus, Car, CheckCircle2, Dog, Repeat, ShoppingBag, Sparkles, Stethoscope, Wrench } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
@@ -9,8 +9,10 @@ import { useSuggestions } from '../lib/queries'
 import { DAY_NAMES, durationLabel, fmtWhen, isoToLocalParts, localToIso, nowIn, todayStr } from '../lib/time'
 import type { Priority, Suggestion, Task, TaskKind, TaskRequest } from '../lib/types'
 import { useHH } from '../app/household'
-import { Avatar, Badge, Button, Chip, Field, Sheet, StatusBadge } from './ui'
+import { repeatLabel } from '../lib/recurrence'
+import { Avatar, Badge, Button, Chip, Field, Sheet, StatusDot } from './ui'
 import { format } from 'date-fns'
+import { TZDate } from '@date-fns/tz'
 import { useQueryClient } from '@tanstack/react-query'
 
 export const KIND_META: Record<TaskKind, { label: string; icon: typeof Car }> = {
@@ -24,36 +26,28 @@ export const KIND_META: Record<TaskKind, { label: string; icon: typeof Car }> = 
   dog_care: { label: 'Dog care', icon: Dog },
 }
 
-export function TaskCard({ task, request, compact }: { task: Task; request?: TaskRequest; compact?: boolean }) {
-  const { memberById, tz, pets } = useHH()
+export function TaskCard({ task, request }: { task: Task; request?: TaskRequest; compact?: boolean }) {
+  const { memberById, tz } = useHH()
   const nav = useNavigate()
   const assignee = memberById(task.assignee_member_id)
-  const related = memberById(task.related_member_id)
-  const pet = pets.find((p) => p.id === task.related_pet_id)
   const Icon = KIND_META[task.kind].icon
   const asked = request ? memberById(request.requested_member_id) : undefined
+  const done = task.status === 'completed' || task.status === 'cancelled'
   return (
     <button onClick={() => nav(`/tasks/${task.id}`)}
-      className={clsx('card flex w-full items-start gap-3 text-left transition active:scale-[.995]',
-        task.status === 'overdue' && 'ring-2 ring-red-300 dark:ring-red-800',
-        (task.status === 'unassigned' || task.status === 'declined') && 'ring-2 ring-amber-200 dark:ring-amber-800')}>
-      <span className="mt-0.5 rounded-xl bg-brand-50 p-2 text-brand-600 dark:bg-brand-700/20 dark:text-brand-300"><Icon className="h-5 w-5" /></span>
+      className={clsx('glass flex w-full items-center gap-3.5 rounded-[24px] p-3.5 pr-4 text-left transition active:scale-[.99]',
+        task.status === 'overdue' && 'ring-danger/40')}>
+      <span className={clsx('flex h-11 w-11 shrink-0 items-center justify-center rounded-full', done ? 'bg-soft text-muted' : 'bg-accent text-accent-fg')}><Icon className="h-5 w-5" /></span>
       <span className="min-w-0 flex-1">
-        <span className={clsx('block font-semibold leading-snug', task.status === 'completed' && 'text-stone-400 line-through')}>{task.title}</span>
-        <span className="muted mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-sm">
-          <span className="inline-flex items-center gap-1"><Clock className="h-3.5 w-3.5" />{fmtWhen(task.due_at, tz)}</span>
-          {!compact && task.location && <span className="inline-flex items-center gap-1"><MapPin className="h-3.5 w-3.5" />{task.location}</span>}
-          {(related || pet) && <span className="inline-flex items-center gap-1"><UserRound className="h-3.5 w-3.5" />{related?.display_name ?? pet?.name}</span>}
-          {task.recurrence && <Repeat className="h-3.5 w-3.5" />}
-        </span>
-        <span className="mt-2 flex flex-wrap items-center gap-2">
-          <StatusBadge status={task.status} />
-          {task.priority === 'urgent' && <Badge tone="red">Urgent</Badge>}
-          {task.priority === 'high' && <Badge tone="amber">High</Badge>}
-          {task.status === 'requested' && asked && <span className="muted text-xs">Asked {asked.display_name}</span>}
+        <span className={clsx('block truncate font-medium', done && 'text-muted line-through')}>{task.title}</span>
+        <span className="mt-0.5 flex items-center gap-2 truncate text-[13px] text-muted">
+          <span>{fmtWhen(task.due_at, tz)}</span>
+          <span className="text-line-strong">·</span>
+          {task.status === 'requested' && asked ? <span>Asked {asked.display_name}</span> : <StatusDot status={task.status} />}
+          {task.recurrence && <span className="inline-flex items-center gap-1"><Repeat className="h-3 w-3" />{repeatLabel(task.recurrence)}</span>}
         </span>
       </span>
-      {assignee ? <Avatar member={assignee} size={34} /> : <span className="flex h-[34px] w-[34px] items-center justify-center rounded-full border-2 border-dashed border-amber-400 text-amber-500">?</span>}
+      {assignee ? <Avatar member={assignee} size={32} /> : !done && <span className="flex h-8 w-8 items-center justify-center rounded-full border border-dashed border-line-strong text-sm text-muted">?</span>}
     </button>
   )
 }
@@ -82,8 +76,8 @@ export function AvailabilityPanel({ from, to, excludeTask, selected, onSelect, m
         const [label, tone] = STATE_LABEL[s.state]
         return (
           <button type="button" key={s.member_id} onClick={() => onSelect?.(s.member_id)} disabled={!onSelect}
-            className={clsx('flex w-full items-center gap-3 rounded-xl bg-white p-2.5 text-left ring-1 dark:bg-stone-800',
-              selected === s.member_id ? 'ring-2 ring-brand-500' : 'ring-stone-200 dark:ring-stone-700')}>
+            className={clsx('flex w-full items-center gap-3 rounded-2xl bg-surface p-2.5 text-left ring-1',
+              selected === s.member_id ? 'ring-2 ring-accent' : 'ring-line')}>
             <Avatar member={s} size={32} />
             <span className="min-w-0 flex-1">
               <span className="flex flex-wrap items-center gap-2 font-semibold">
@@ -144,8 +138,15 @@ export function TaskFormSheet({ open, onClose, initial }: { open: boolean; onClo
     try {
       const checklist = d.checklist.split('\n').map((t) => t.trim()).filter(Boolean).map((text) => ({ text, done: false }))
       const recurrence = d.repeat === 'none' ? null : d.repeat === 'daily' ? { freq: 'daily', interval: 1 } : { freq: 'weekly', interval: 1, days: d.repeatDays.length ? d.repeatDays : [new Date(from!).getDay()] }
+      // a Mon–Fri task created on a Saturday starts on the next matching day
+      let due = from
+      if (due && recurrence?.freq === 'weekly' && recurrence.days?.length) {
+        let t = new TZDate(due, tz)
+        for (let i = 0; i < 7 && !recurrence.days.includes(t.getDay()); i++) t = new TZDate(t.getFullYear(), t.getMonth(), t.getDate() + 1, t.getHours(), t.getMinutes(), 0, tz)
+        due = new Date(+t).toISOString()
+      }
       const id = must(await supabase.rpc('create_task', {
-        p_household: hid, p_title: d.title, p_due_at: from, p_duration_min: d.duration, p_kind: d.kind,
+        p_household: hid, p_title: d.title, p_due_at: due, p_duration_min: d.duration, p_kind: d.kind,
         p_description: d.description || null, p_location: d.location || null,
         p_related_member: d.related.startsWith('m:') ? d.related.slice(2) : null,
         p_related_pet: d.related.startsWith('p:') ? d.related.slice(2) : null,
@@ -190,11 +191,11 @@ export function TaskFormSheet({ open, onClose, initial }: { open: boolean; onClo
       </div>
       <Field label="Location"><input className="input" placeholder="Maple Elementary, front gate" value={d.location} onChange={(e) => set('location', e.target.value)} /></Field>
 
-      <div className="mb-2 mt-1 text-sm font-semibold text-stone-600 dark:text-stone-300">Who should do it?</div>
+      <div className="mb-2 mt-1 text-sm font-semibold text-muted">Who should do it?</div>
       <div className="mb-3 grid grid-cols-3 gap-2">
         {([['request', 'Ask someone'], ['open', 'Anyone can take it'], ['self', 'I’ll do it']] as const).map(([m, l]) => (
           <button key={m} type="button" onClick={() => set('mode', m)}
-            className={clsx('min-h-12 rounded-xl px-2 text-sm font-semibold ring-1', d.mode === m ? 'bg-brand-500 text-white ring-brand-500' : 'bg-white ring-stone-200 dark:bg-stone-800 dark:ring-stone-700')}>{l}</button>
+            className={clsx('min-h-12 rounded-2xl px-2 text-sm font-semibold ring-1', d.mode === m ? 'bg-accent text-accent-fg ring-accent' : 'bg-surface ring-line')}>{l}</button>
         ))}
       </div>
       <AvailabilityPanel from={from} to={to} meId={me?.id} selected={d.mode === 'request' ? d.member : null}
@@ -203,7 +204,21 @@ export function TaskFormSheet({ open, onClose, initial }: { open: boolean; onClo
         <Field label="Message (optional)"><input className="input" placeholder="Can you grab her today?" value={d.message} onChange={(e) => set('message', e.target.value)} /></Field>
       )}
 
-      <button type="button" className="mt-3 text-sm font-semibold text-brand-600" onClick={() => setMore(!more)}>{more ? 'Fewer options' : 'More options (priority, checklist, reminders, repeat)'}</button>
+      <Field label="Repeat">
+            <div className="no-scrollbar flex gap-2 overflow-x-auto">
+              <Chip active={d.repeat === 'none'} onClick={() => set('repeat', 'none')}>Never</Chip>
+              <Chip active={d.repeat === 'daily'} onClick={() => set('repeat', 'daily')}>Every day</Chip>
+              <Chip active={d.repeat === 'weekly' && d.repeatDays.slice().sort().join() === '1,2,3,4,5'} onClick={() => setD((x) => ({ ...x, repeat: 'weekly', repeatDays: [1, 2, 3, 4, 5] }))}>Mon–Fri</Chip>
+              <Chip active={d.repeat === 'weekly' && d.repeatDays.slice().sort().join() !== '1,2,3,4,5'} onClick={() => setD((x) => ({ ...x, repeat: 'weekly', repeatDays: x.repeatDays.length && x.repeatDays.slice().sort().join() !== '1,2,3,4,5' ? x.repeatDays : [] }))}>Pick days</Chip>
+            </div>
+            {d.repeat === 'weekly' && (
+              <div className="mt-2 flex justify-between gap-1">{DAY_NAMES.map((n, i) => (
+                <Chip key={n} active={d.repeatDays.includes(i)} onClick={() => set('repeatDays', d.repeatDays.includes(i) ? d.repeatDays.filter((x) => x !== i) : [...d.repeatDays, i])}>{n[0]}</Chip>
+              ))}</div>
+            )}
+            {d.repeat !== 'none' && <p className="ml-2 mt-2 text-xs text-muted">Shows on every repeat day in the calendar. Each new one asks the last person again — nobody is assigned automatically.</p>}
+          </Field>
+      <button type="button" className="mt-3 text-sm font-semibold text-ink" onClick={() => setMore(!more)}>{more ? 'Fewer options' : 'More options (priority, checklist, reminders, repeat)'}</button>
       {more && (
         <div className="mt-3">
           <Field label="Priority">
@@ -217,15 +232,6 @@ export function TaskFormSheet({ open, onClose, initial }: { open: boolean; onClo
               <Chip key={m} active={d.reminders.includes(m)} onClick={() => set('reminders', d.reminders.includes(m) ? d.reminders.filter((x) => x !== m) : [...d.reminders, m])}>
                 {m === 0 ? 'At start' : m === 1440 ? '1 day before' : `${m} min before`}
               </Chip>))}</div>
-          </Field>
-          <Field label="Repeat">
-            <div className="flex gap-2">{(['none', 'daily', 'weekly'] as const).map((r) => <Chip key={r} active={d.repeat === r} onClick={() => set('repeat', r)}>{r === 'none' ? 'Never' : r[0].toUpperCase() + r.slice(1)}</Chip>)}</div>
-            {d.repeat === 'weekly' && (
-              <div className="mt-2 flex gap-1.5">{DAY_NAMES.map((n, i) => (
-                <Chip key={n} active={d.repeatDays.includes(i)} onClick={() => set('repeatDays', d.repeatDays.includes(i) ? d.repeatDays.filter((x) => x !== i) : [...d.repeatDays, i])}>{n[0]}</Chip>
-              ))}</div>
-            )}
-            {d.repeat !== 'none' && <p className="muted mt-1 text-xs">Each new occurrence asks the last person again — nobody is assigned automatically.</p>}
           </Field>
         </div>
       )}

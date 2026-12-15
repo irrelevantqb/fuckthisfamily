@@ -1,0 +1,32 @@
+import { describe, expect, it } from 'vitest'
+import { upcomingOccurrences, repeatLabel } from './recurrence'
+import type { Task } from './types'
+
+const tz = 'America/Los_Angeles'
+const base = { id: 't1', series_id: 't1', status: 'requested', duration_min: 30, recurrence: { freq: 'weekly', interval: 1, days: [1, 2, 3, 4, 5] } } as unknown as Task
+
+describe('upcomingOccurrences', () => {
+  it('shows every weekday after the current instance, at the same local time', () => {
+    // Mon 2026-12-14 07:30 PST
+    const t = { ...base, due_at: '2026-12-14T15:30:00Z' }
+    const occ = upcomingOccurrences([t], '2026-12-13T08:00:00Z', '2026-12-20T08:00:00Z', tz)
+    expect(occ.map((o) => o.at)).toEqual([
+      '2026-12-15T15:30:00.000Z', '2026-12-16T15:30:00.000Z', '2026-12-17T15:30:00.000Z', '2026-12-18T15:30:00.000Z',
+    ])
+  })
+  it('keeps the local time across DST', () => {
+    const t = { ...base, due_at: '2026-03-06T15:30:00Z', recurrence: { freq: 'daily', interval: 1 } } // Fri 07:30 PST
+    const occ = upcomingOccurrences([t], '2026-03-07T00:00:00Z', '2026-03-10T00:00:00Z', tz)
+    expect(occ.map((o) => o.at)).toEqual(['2026-03-07T15:30:00.000Z', '2026-03-08T14:30:00.000Z', '2026-03-09T14:30:00.000Z'])
+  })
+  it('uses only the latest instance of a series', () => {
+    const a = { ...base, id: 'a', due_at: '2026-12-14T15:30:00Z', status: 'completed' }
+    const b = { ...base, id: 'b', due_at: '2026-12-15T15:30:00Z' }
+    const occ = upcomingOccurrences([a, b] as Task[], '2026-12-14T08:00:00Z', '2026-12-17T08:00:00Z', tz)
+    expect(occ.map((o) => o.task.id + o.at)).toEqual(['b2026-12-16T15:30:00.000Z'])
+  })
+  it('labels', () => {
+    expect(repeatLabel({ freq: 'weekly', days: [5, 1, 2, 3, 4] })).toBe('Mon–Fri')
+    expect(repeatLabel({ freq: 'daily' })).toBe('Every day')
+  })
+})

@@ -45,11 +45,10 @@ export function PottyButtons({ pet, big, at, doneBy, onDone }: { pet: Pet; big?:
       {POTTY_OPTIONS.map((o) => (
         <button key={o.value} disabled={!!busy}
           onClick={async () => { if (await log(pet, 'potty', { result: o.value, at, doneBy })) onDone?.() }}
-          className={clsx('flex flex-col items-center justify-center rounded-2xl font-semibold ring-1 transition active:scale-95 disabled:opacity-50',
-            big ? 'min-h-20 text-sm' : 'min-h-16 text-xs',
-            o.value === 'none' ? 'bg-stone-50 ring-stone-200 dark:bg-stone-800 dark:ring-stone-700' : 'bg-white ring-stone-200 hover:bg-brand-50 dark:bg-stone-800 dark:ring-stone-700',
+          className={clsx('glass flex flex-col items-center justify-center gap-1 rounded-[22px] font-medium transition active:scale-95 disabled:opacity-40',
+            big ? 'min-h-[88px] text-[13px]' : 'min-h-[72px] text-xs',
             busy === 'potty' + o.value && 'pulse-soft')}>
-          <span className={big ? 'text-2xl' : 'text-xl'} aria-hidden>{o.emoji}</span>{o.label}
+          <span className={big ? 'text-[26px] leading-none' : 'text-xl leading-none'} aria-hidden>{o.emoji}</span>{o.label}
         </button>
       ))}
     </div>
@@ -65,7 +64,7 @@ export function PottyStatusLine({ status, pet }: { status: PetStatus | null | un
   const nextBy = memberById(status.next_task_assignee)
   return (
     <div className="space-y-1 text-sm">
-      <div className={clsx('flex items-center gap-2 text-lg font-bold', c.overdue ? 'text-red-600' : 'text-stone-900 dark:text-stone-100')}>
+      <div className={clsx('flex items-center gap-2 text-[17px] font-semibold', c.overdue ? 'text-danger' : 'text-ink')}>
         {status.retry_due_at ? <Droplet className="h-5 w-5" /> : <Droplets className="h-5 w-5" />}
         {status.next_reminder_at
           ? c.overdue ? `${pet.name} is ${c.label}` : `Next potty in ${c.label}`
@@ -80,7 +79,7 @@ export function PottyStatusLine({ status, pet }: { status: PetStatus | null | un
           {by && <> by <Avatar member={by} size={18} /> {by.display_name}</>}</div>
       )}
       {status.next_task_id && (
-        <div className="muted">Next break: {nextBy ? <b className="text-stone-700 dark:text-stone-200">{nextBy.display_name}</b> : status.next_task_status === 'requested' ? 'request sent, waiting for an answer' : 'open — anyone can take it'}</div>
+        <div className="muted">Next break: {nextBy ? <b className="text-ink">{nextBy.display_name}</b> : status.next_task_status === 'requested' ? 'request sent, waiting for an answer' : 'open — anyone can take it'}</div>
       )}
     </div>
   )
@@ -92,5 +91,5 @@ export function CareIcon({ type }: { type: CareType }) {
 }
 
 export function CloseX({ onClick }: { onClick: () => void }) {
-  return <button onClick={onClick} className="rounded-full p-1 hover:bg-stone-200/60" aria-label="Remove"><X className="h-4 w-4" /></button>
+  return <button onClick={onClick} className="rounded-full p-1 hover:bg-soft" aria-label="Remove"><X className="h-4 w-4" /></button>
 }

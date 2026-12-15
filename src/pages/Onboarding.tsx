@@ -42,17 +42,17 @@ export default function Onboarding() {
   return (
     <div className="safe-top mx-auto max-w-md px-5 py-10">
       <img src="/icon.svg" alt="" className="mb-3 h-12 w-12" />
-      <h1 className="text-3xl font-extrabold tracking-tight">Welcome to Homebase</h1>
+      <h1 className="text-3xl font-semibold tracking-tight">Welcome to Homebase</h1>
       <p className="muted mt-1">Set up your household. Family members join with an invite link — no app store needed.</p>
       <Card className="mt-6">
-        <div className="mb-3 flex items-center gap-2 font-bold"><Home className="h-5 w-5 text-brand-500" />Create your household</div>
+        <div className="mb-3 flex items-center gap-2 font-semibold"><Home className="h-5 w-5 text-ink" />Create your household</div>
         <Field label="Household name"><input className="input" placeholder="The Nguyen Family" value={name} onChange={(e) => setName(e.target.value)} /></Field>
         <Field label="Your name"><input className="input" value={displayName} onChange={(e) => setDisplayName(e.target.value)} /></Field>
         <Field label="Your color">
           <div className="flex flex-wrap gap-2">
             {COLORS.map((c) => (
               <button key={c} type="button" aria-label={`Color ${c}`} onClick={() => setColor(c)}
-                className={`h-9 w-9 rounded-full ring-offset-2 ${color === c ? 'ring-2 ring-stone-900 dark:ring-white' : ''}`} style={{ background: c }} />
+                className={`h-9 w-9 rounded-full ring-offset-2 ring-offset-canvas ${color === c ? 'ring-2 ring-accent' : ''}`} style={{ background: c }} />
             ))}
           </div>
         </Field>
@@ -64,7 +64,7 @@ export default function Onboarding() {
         <Button size="lg" className="w-full" onClick={create} loading={busy === 'create'} disabled={!name.trim() || !displayName.trim()}>Create household</Button>
       </Card>
       <Card className="mt-4">
-        <div className="mb-1 flex items-center gap-2 font-bold"><Sparkles className="h-5 w-5 text-violet-500" />Just looking?</div>
+        <div className="mb-1 flex items-center gap-2 font-semibold"><Sparkles className="h-5 w-5 text-violet-500" />Just looking?</div>
         <p className="muted mb-3 text-sm">Explore a sample family (2 parents, 3 kids, a corgi). It’s clearly labelled as demo data and kept separate from any real household.</p>
         <Button variant="secondary" className="w-full" onClick={demo} loading={busy === 'demo'}>Try with demo data</Button>
       </Card>

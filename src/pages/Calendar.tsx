@@ -1,25 +1,25 @@
 import clsx from 'clsx'
 import { addDays, format, isSameDay, startOfWeek } from 'date-fns'
-import { AlertTriangle, CalendarPlus, ChevronLeft, ChevronRight, Lock, Plus, Trash2 } from 'lucide-react'
+import { CalendarPlus, ChevronLeft, ChevronRight, Lock, Plus, Repeat, Trash2 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { toast } from 'sonner'
 import { useQueryClient } from '@tanstack/react-query'
 import { useHH } from '../app/household'
-import { Avatar, Badge, Button, Card, Chip, Empty, PageHeader, SectionTitle, Segmented } from '../components/ui'
+import { Avatar, Badge, Button, Card, Chip, Empty, IconButton, List, PageHeader, SectionTitle, Segmented } from '../components/ui'
 import { BlockSheet, EventSheet, ScheduleSheet } from '../components/calendar'
 import { useBlocks, useBusy, useEvents, useSchedules, useTasks } from '../lib/queries'
 import { supabase } from '../lib/supabase'
 import { must, showError } from '../lib/errors'
 import { DAY_NAMES, dayBounds, fmtTime, inTz, nowIn, timeLabel } from '../lib/time'
 import type { CalendarEvent, RecurringSchedule } from '../lib/types'
+import { repeatLabel, upcomingOccurrences } from '../lib/recurrence'
 
-type Item = { key: string; start: string; end?: string; title: string; memberId?: string | null; kind: 'event' | 'task' | 'schedule' | 'block' | 'busy'; event?: CalendarEvent; taskId?: string; state?: string; allDay?: boolean; status?: string }
+type Item = { key: string; start: string; end?: string; title: string; memberId?: string | null; kind: 'event' | 'task' | 'schedule' | 'block' | 'busy'; event?: CalendarEvent; taskId?: string; state?: string; allDay?: boolean; status?: string; repeat?: string | null; upcoming?: boolean }
 
 export default function CalendarPage() {
   const { hid, tz, me, members, memberById } = useHH()
   const [tab, setTab] = useState<'agenda' | 'availability'>('agenda')
-  const [scope, setScope] = useState<'family' | 'mine'>('family')
   const [memberFilter, setMemberFilter] = useState<string | null>(null)
   const [day, setDay] = useState(() => nowIn(tz))
   const [sheet, setSheet] = useState<null | { kind: 'event'; event?: CalendarEvent | null } | { kind: 'block' } | { kind: 'schedule'; schedule?: RecurringSchedule | null; memberId?: string }>(null)
@@ -31,7 +31,7 @@ export default function CalendarPage() {
   const busyQ = useBusy(hid, range.from, range.to)
   const tasksQ = useTasks(hid)
 
-  const focus = scope === 'mine' ? me?.id ?? null : memberFilter
+  const focus = memberFilter
 
   const items = useMemo(() => {
     const out: Item[] = []
@@ -44,18 +44,21 @@ export default function CalendarPage() {
     }
     for (const t of tasksQ.data ?? []) {
       if (!t.due_at || t.status === 'cancelled' || t.due_at < range.from || t.due_at >= range.to) continue
-      out.push({ key: 't' + t.id, start: t.due_at, end: new Date(+new Date(t.due_at) + t.duration_min * 60000).toISOString(), title: t.title, memberId: t.assignee_member_id ?? t.related_member_id, kind: 'task', taskId: t.id, status: t.status })
+      out.push({ key: 't' + t.id, start: t.due_at, end: new Date(+new Date(t.due_at) + t.duration_min * 60000).toISOString(), title: t.title, memberId: t.assignee_member_id ?? t.related_member_id, kind: 'task', taskId: t.id, status: t.status, repeat: repeatLabel(t.recurrence) })
+    }
+    for (const o of upcomingOccurrences(tasksQ.data ?? [], range.from, range.to, tz)) {
+      out.push({ key: 'u' + o.key, start: o.at, end: new Date(+new Date(o.at) + o.task.duration_min * 60000).toISOString(), title: o.task.title, memberId: o.task.assignee_member_id ?? o.task.related_member_id, kind: 'task', taskId: o.task.id, repeat: repeatLabel(o.task.recurrence), upcoming: true })
     }
     return out
-      .filter((i) => !focus || i.memberId === focus || (i.kind === 'event' && (i.event?.owner_member_id === focus || i.event?.owner_member_id === null && scope === 'mine')))
-      .sort((a, b) => (a.allDay === b.allDay ? (a.start > b.start ? 1 : -1) : a.allDay ? -1 : 1))
-  }, [eventsQ.data, busyQ.data, tasksQ.data, focus, scope, range.from, range.to])
+      .filter((i) => !focus || i.memberId === focus || (i.kind === 'event' && i.event?.owner_member_id === focus))
+      .sort((a, b) => (!!a.allDay === !!b.allDay ? (a.start > b.start ? 1 : -1) : a.allDay ? -1 : 1))
+  }, [eventsQ.data, busyQ.data, tasksQ.data, focus, range.from, range.to, tz])
 
   // conflicts: same member, overlapping, at least one is a task or event
   const conflicts = useMemo(() => {
     const c = new Set<string>()
     const byMember = new Map<string, Item[]>()
-    for (const i of items) if (i.memberId && !i.allDay) byMember.set(i.memberId, [...(byMember.get(i.memberId) ?? []), i])
+    for (const i of items) if (i.memberId && !i.allDay && !i.upcoming) byMember.set(i.memberId, [...(byMember.get(i.memberId) ?? []), i])
     for (const list of byMember.values()) for (let a = 0; a < list.length; a++) for (let b = a + 1; b < list.length; b++) {
       const x = list[a], y = list[b]
       if ((x.kind === 'task' || x.kind === 'event' || y.kind === 'task' || y.kind === 'event') && x.start < (y.end ?? y.start) && y.start < (x.end ?? x.start) && x.state !== 'available' && y.state !== 'available') { c.add(x.key); c.add(y.key) }
@@ -67,72 +70,70 @@ export default function CalendarPage() {
 
   return (
     <div>
-      <PageHeader title="Calendar" subtitle={format(day, 'MMMM yyyy')} action={<Button onClick={() => setSheet({ kind: 'event' })}><Plus className="h-5 w-5" />Add</Button>} />
-      <div className="mb-3"><Segmented value={tab} onChange={setTab} options={[{ value: 'agenda', label: 'Schedule' }, { value: 'availability', label: 'Availability' }]} /></div>
+      <PageHeader title="Calendar" subtitle={format(day, 'MMMM yyyy')} action={<IconButton label="Add event" onClick={() => setSheet({ kind: 'event' })}><Plus /></IconButton>} />
+      <div className="mb-4"><Segmented value={tab} onChange={setTab} options={[{ value: 'agenda', label: 'Schedule' }, { value: 'availability', label: 'Availability' }]} /></div>
 
       {tab === 'agenda' ? (
         <>
-          <div className="mb-2 flex items-center gap-2">
-            <Segmented value={scope} onChange={(v) => { setScope(v); setMemberFilter(null) }} options={[{ value: 'family', label: 'Family' }, { value: 'mine', label: 'Mine' }]} />
-          </div>
-          {scope === 'family' && (
-            <div className="-mx-4 mb-2 flex gap-2 overflow-x-auto px-4 pb-1">
-              <Chip active={!memberFilter} onClick={() => setMemberFilter(null)}>Everyone</Chip>
-              {members.map((m) => <Chip key={m.id} color={m.color} active={memberFilter === m.id} onClick={() => setMemberFilter(m.id)}>{m.display_name}</Chip>)}
-            </div>
-          )}
-          <div className="card mb-3 p-2">
-            <div className="mb-1 flex items-center justify-between px-1">
-              <button aria-label="Previous week" onClick={() => setDay(addDays(day, -7))} className="rounded-full p-2 hover:bg-stone-100 dark:hover:bg-stone-800"><ChevronLeft className="h-5 w-5" /></button>
-              <button onClick={() => setDay(nowIn(tz))} className="text-sm font-semibold text-brand-600">Today</button>
-              <button aria-label="Next week" onClick={() => setDay(addDays(day, 7))} className="rounded-full p-2 hover:bg-stone-100 dark:hover:bg-stone-800"><ChevronRight className="h-5 w-5" /></button>
+          <div className="card mb-4 p-3">
+            <div className="mb-2 flex items-center justify-between">
+              <button aria-label="Previous week" onClick={() => setDay(addDays(day, -7))} className="rounded-full p-2 hover:bg-soft"><ChevronLeft className="h-5 w-5" /></button>
+              <button onClick={() => setDay(nowIn(tz))} className="rounded-full px-3 py-1 text-sm font-medium hover:bg-soft">Today</button>
+              <button aria-label="Next week" onClick={() => setDay(addDays(day, 7))} className="rounded-full p-2 hover:bg-soft"><ChevronRight className="h-5 w-5" /></button>
             </div>
             <div className="grid grid-cols-7 gap-1">
               {days.map((d) => {
                 const count = items.filter((i) => isSameDay(inTz(i.start, tz), d) && (i.kind === 'event' || i.kind === 'task')).length
                 const sel = isSameDay(d, day), today = isSameDay(d, nowIn(tz))
                 return (
-                  <button key={d.toISOString()} onClick={() => setDay(d)} className={clsx('flex min-h-16 flex-col items-center justify-center rounded-xl', sel ? 'bg-brand-500 text-white' : 'hover:bg-stone-100 dark:hover:bg-stone-800')}>
-                    <span className={clsx('text-[11px] font-semibold uppercase', !sel && 'muted')}>{format(d, 'EEE')}</span>
-                    <span className={clsx('text-lg font-bold', today && !sel && 'text-brand-600')}>{format(d, 'd')}</span>
-                    <span className="flex h-1.5 gap-0.5">{Array.from({ length: Math.min(count, 3) }).map((_, i) => <span key={i} className={clsx('h-1.5 w-1.5 rounded-full', sel ? 'bg-white' : 'bg-brand-400')} />)}</span>
+                  <button key={d.toISOString()} onClick={() => setDay(d)} className={clsx('flex min-h-[68px] flex-col items-center justify-center gap-1 rounded-full transition', sel ? 'bg-accent text-accent-fg' : 'hover:bg-soft')}>
+                    <span className={clsx('text-[11px] font-medium', !sel && 'text-muted')}>{format(d, 'EEEEE')}</span>
+                    <span className={clsx('text-[17px] font-semibold', today && !sel && 'underline decoration-2 underline-offset-4')}>{format(d, 'd')}</span>
+                    <span className="flex h-1 gap-0.5">{Array.from({ length: Math.min(count, 3) }).map((_, i) => <span key={i} className={clsx('h-1 w-1 rounded-full', sel ? 'bg-accent-fg' : 'bg-accent')} />)}</span>
                   </button>
                 )
               })}
             </div>
           </div>
 
-          <h2 className="mb-2 px-1 font-bold">{format(day, 'EEEE, MMMM d')}</h2>
+          <div className="no-scrollbar -mx-5 mb-4 flex gap-2 overflow-x-auto px-5 pb-1">
+            <Chip active={!memberFilter} onClick={() => setMemberFilter(null)}>Everyone</Chip>
+            {me && <Chip active={memberFilter === me.id} onClick={() => setMemberFilter(me.id)}>Me</Chip>}
+            {members.filter((m) => m.id !== me?.id).map((m) => <Chip key={m.id} color={m.color} active={memberFilter === m.id} onClick={() => setMemberFilter(m.id)}>{m.display_name}</Chip>)}
+          </div>
+
+          <h2 className="mb-3 px-1 text-[17px] font-semibold tracking-tight">{format(day, 'EEEE, MMMM d')}</h2>
           {dayItems.length === 0 ? (
-            <Empty title="Nothing scheduled" action={<Button variant="soft" onClick={() => setSheet({ kind: 'event' })}><CalendarPlus className="h-4 w-4" />Add event</Button>} />
+            <div className="card"><Empty title="Nothing scheduled" action={<Button variant="secondary" onClick={() => setSheet({ kind: 'event' })}><CalendarPlus className="h-4 w-4" />Add event</Button>} /></div>
           ) : (
-            <div className="card divide-y divide-stone-100 p-0 dark:divide-stone-800">
+            <List>
               {dayItems.map((i) => {
                 const m = memberById(i.memberId)
+                const faint = i.kind === 'schedule' || i.kind === 'block' || i.kind === 'busy'
                 const body = (
-                  <div className={clsx('flex min-h-14 items-center gap-3 px-4 py-2.5', (i.kind === 'schedule' || i.kind === 'block' || i.kind === 'busy') && 'bg-stone-50/60 dark:bg-stone-900/40')}>
-                    <div className="w-[70px] shrink-0 text-sm tabular-nums"><div className="font-semibold">{i.allDay ? 'All day' : fmtTime(i.start, tz)}</div>{!i.allDay && i.end && <div className="muted text-xs">{fmtTime(i.end, tz)}</div>}</div>
-                    <span className="h-10 w-1 shrink-0 rounded-full" style={{ background: m?.color ?? '#D6D3D1', opacity: i.kind === 'event' || i.kind === 'task' ? 1 : 0.45 }} />
+                  <div className="flex min-h-16 items-center gap-3 px-4 py-3">
+                    <div className="w-[62px] shrink-0 text-sm tabular-nums"><div className="font-medium">{i.allDay ? 'All day' : fmtTime(i.start, tz)}</div>{!i.allDay && i.end && <div className="text-xs text-muted">{fmtTime(i.end, tz)}</div>}</div>
+                    <span className="h-10 w-1 shrink-0 rounded-full" style={{ background: m?.color ?? 'var(--line-strong)', opacity: faint || i.upcoming ? 0.4 : 1 }} />
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5 truncate font-semibold">{i.kind === 'busy' && <Lock className="h-3.5 w-3.5" />}{i.title}</div>
-                      <div className="muted truncate text-xs">
-                        {m?.display_name ?? 'Family'}
-                        {i.kind === 'task' && ' · task'}
+                      <div className={clsx('flex items-center gap-1.5 truncate font-medium', faint && 'text-muted')}>{i.kind === 'busy' && <Lock className="h-3.5 w-3.5" />}{i.repeat && <Repeat className="h-3.5 w-3.5 shrink-0" />}{i.title}</div>
+                      <div className="truncate text-[13px] text-muted">
+                        {i.upcoming ? `Repeats ${i.repeat}` : m?.display_name ?? 'Family'}
+                        {i.kind === 'task' && !i.upcoming && (i.repeat ? ` · ${i.repeat}` : ' · task')}
                         {i.kind === 'schedule' && ` · weekly · ${i.state}`}
                         {i.kind === 'block' && ` · ${i.state}`}
                         {i.event?.location && ` · ${i.event.location}`}
-                        {i.event && i.event.source !== 'homebase' && ` · from ${i.event.source}`}
+                        {i.event && !['homebase', 'demo'].includes(i.event.source) && ` · from ${i.event.source}`}
                       </div>
                     </div>
-                    {conflicts.has(i.key) && <Badge tone="red"><AlertTriangle className="h-3 w-3" />Conflict</Badge>}
-                    {i.kind === 'task' && i.status && ['unassigned', 'declined'].includes(i.status) && <Badge tone="amber">Needs someone</Badge>}
+                    {conflicts.has(i.key) && <Badge tone="red">Conflict</Badge>}
+                    {i.kind === 'task' && i.status && ['unassigned', 'declined'].includes(i.status) && <Badge tone="amber">Open</Badge>}
                   </div>
                 )
-                if (i.kind === 'task') return <Link key={i.key} to={`/tasks/${i.taskId}`} className="block">{body}</Link>
-                if (i.kind === 'event') return <button key={i.key} className="block w-full text-left" onClick={() => setSheet({ kind: 'event', event: i.event })}>{body}</button>
+                if (i.kind === 'task') return <Link key={i.key} to={`/tasks/${i.taskId}`} className="block active:bg-soft">{body}</Link>
+                if (i.kind === 'event') return <button key={i.key} className="block w-full text-left active:bg-soft" onClick={() => setSheet({ kind: 'event', event: i.event })}>{body}</button>
                 return <div key={i.key}>{body}</div>
               })}
-            </div>
+            </List>
           )}
         </>
       ) : (
@@ -182,7 +183,7 @@ function AvailabilityTab({ onAddBlock, onEditSchedule }: { onAddBlock: () => voi
         const mb = upcomingBlocks.filter((b) => b.member_id === m.id)
         return (
           <div key={m.id}>
-            <SectionTitle action={canManage(m.id) ? <button className="text-sm font-semibold text-brand-600" onClick={() => onEditSchedule(null, m.id)}>+ Weekly</button> : undefined}>
+            <SectionTitle action={canManage(m.id) ? <button className="text-sm font-semibold text-ink" onClick={() => onEditSchedule(null, m.id)}>+ Weekly</button> : undefined}>
               <span className="inline-flex items-center gap-2"><Avatar member={m} size={20} />{m.display_name}</span>
             </SectionTitle>
             <Card className="space-y-2">
@@ -190,7 +191,7 @@ function AvailabilityTab({ onAddBlock, onEditSchedule }: { onAddBlock: () => voi
               {mine.map((s) => {
                 const ex = (sched.data?.exceptions ?? []).filter((e) => e.schedule_id === s.id && e.on_date >= today)
                 return (
-                  <div key={s.id} className="rounded-xl bg-stone-50 p-3 dark:bg-stone-800/60">
+                  <div key={s.id} className="rounded-2xl bg-soft p-3">
                     <div className="flex items-center gap-2">
                       <div className="min-w-0 flex-1">
                         <div className="font-semibold">{s.title} <Badge tone={s.state === 'available' ? 'green' : s.state === 'busy' ? 'amber' : 'red'}>{s.state}</Badge></div>
@@ -206,10 +207,10 @@ function AvailabilityTab({ onAddBlock, onEditSchedule }: { onAddBlock: () => voi
                 )
               })}
               {mb.map((b) => (
-                <div key={b.id} className="flex items-center gap-2 rounded-xl p-2 ring-1 ring-stone-200 dark:ring-stone-700">
+                <div key={b.id} className="flex items-center gap-2 rounded-2xl p-2 ring-1 ring-line">
                   <Badge tone={b.state === 'available' ? 'green' : b.state === 'busy' ? 'amber' : 'red'}>{b.state === 'available' ? 'Available (override)' : b.state}</Badge>
                   <span className="min-w-0 flex-1 text-sm">{format(inTz(b.starts_at, tz), 'EEE MMM d, h:mm a')} – {format(inTz(b.ends_at, tz), 'h:mm a')}{b.note && <span className="muted"> · {b.note}</span>}</span>
-                  {canManage(m.id) && <button aria-label="Remove block" className="p-2 text-stone-400 hover:text-red-600" onClick={() => delBlock(b.id)}><Trash2 className="h-4 w-4" /></button>}
+                  {canManage(m.id) && <button aria-label="Remove block" className="p-2 text-muted hover:text-red-600" onClick={() => delBlock(b.id)}><Trash2 className="h-4 w-4" /></button>}
                 </div>
               ))}
             </Card>

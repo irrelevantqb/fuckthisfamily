@@ -41,21 +41,21 @@ export default function JoinPage() {
       <img src="/icon.svg" alt="" className="mb-3 h-12 w-12" />
       {!p?.valid ? (
         <Card>
-          <h1 className="text-xl font-bold">Invitation unavailable</h1>
+          <h1 className="text-xl font-semibold">Invitation unavailable</h1>
           <p className="muted mt-1">{p?.reason ?? (preview.error ? errorMessage(preview.error) : 'This link is not valid.')}</p>
           <p className="muted mt-2 text-sm">Ask your household administrator for a new link.</p>
           <Button className="mt-4 w-full" variant="secondary" onClick={() => nav('/', { replace: true })}>Go to Homebase</Button>
         </Card>
       ) : (
         <Card>
-          <h1 className="text-2xl font-extrabold">Join {p.household_name}</h1>
+          <h1 className="text-2xl font-semibold">Join {p.household_name}</h1>
           <p className="muted mb-4 mt-1">You’ll see the family schedule, tasks and dog care, and can accept requests for help.</p>
           <Field label="Your name"><input className="input" value={name} onChange={(e) => setName(e.target.value)} /></Field>
           <Field label="Your color">
             <div className="flex flex-wrap gap-2">
               {COLORS.map((c) => (
                 <button key={c} type="button" aria-label={`Color ${c}`} onClick={() => setColor(c)}
-                  className={`h-9 w-9 rounded-full ring-offset-2 ${color === c ? 'ring-2 ring-stone-900' : ''}`} style={{ background: c }} />
+                  className={`h-9 w-9 rounded-full ring-offset-2 ring-offset-canvas ${color === c ? 'ring-2 ring-accent' : ''}`} style={{ background: c }} />
               ))}
             </div>
           </Field>

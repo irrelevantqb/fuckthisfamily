@@ -3,6 +3,7 @@ import { configError } from '../lib/supabase'
 import { Spinner } from '../components/ui'
 import { useHousehold } from './household'
 import Layout from './Layout'
+import { useThemeSync } from './theme'
 import AuthPage from '../pages/Auth'
 import Onboarding from '../pages/Onboarding'
 import JoinPage from '../pages/Join'
@@ -18,6 +19,7 @@ import ComingSoon from '../pages/ComingSoon'
 export default function App() {
   const { session, authLoading, households, householdsLoading, household } = useHousehold()
   const loc = useLocation()
+  useThemeSync()
 
   if (configError) return <div className="p-6 text-center">{configError}</div>
   if (authLoading) return <Spinner label="Opening Homebase…" />

@@ -1,10 +1,10 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, Bell, ChevronRight, Copy, Dog, Home, Link2, LogOut, Shield, Smartphone, UserPlus, UserRound, Users } from 'lucide-react'
+import { Bell, Check, ChevronRight, Copy, Dog, Home, Link2, LogOut, Moon, Shield, Smartphone, UserPlus, UserRound, Users } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link, Route, Routes, useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { useHH } from '../app/household'
-import { Avatar, Badge, Button, Card, Field, PageHeader, SectionTitle, Sheet, Toggle } from '../components/ui'
+import { Avatar, Badge, Button, Card, Field, List, ListRow, PageHeader, SectionTitle, Sheet, ThemePicker, Toggle } from '../components/ui'
 import { PetSheet } from './Dog'
 import { supabase } from '../lib/supabase'
 import { errorMessage, must, showError } from '../lib/errors'
@@ -28,23 +28,7 @@ export default function SettingsPage() {
 }
 
 function Back({ title, subtitle }: { title: string; subtitle?: string }) {
-  const nav = useNavigate()
-  return (
-    <>
-      <button onClick={() => nav('/settings')} className="-ml-2 flex min-h-10 items-center gap-1 rounded-lg px-2 text-sm font-semibold text-stone-600 dark:text-stone-300"><ArrowLeft className="h-4 w-4" />Settings</button>
-      <PageHeader title={title} subtitle={subtitle} />
-    </>
-  )
-}
-
-function Row({ to, icon, label, sub }: { to: string; icon: React.ReactNode; label: string; sub?: string }) {
-  return (
-    <Link to={to} className="flex min-h-14 items-center gap-3 px-4 py-3">
-      <span className="text-brand-600 [&_svg]:h-5 [&_svg]:w-5">{icon}</span>
-      <span className="min-w-0 flex-1"><span className="block font-semibold">{label}</span>{sub && <span className="muted block truncate text-sm">{sub}</span>}</span>
-      <ChevronRight className="h-4 w-4 text-stone-400" />
-    </Link>
-  )
+  return <PageHeader title={title} subtitle={subtitle} back="/settings" />
 }
 
 function Menu() {
@@ -52,36 +36,44 @@ function Menu() {
   const nav = useNavigate()
   return (
     <div>
-      <PageHeader title="Settings" />
-      <Card className="flex items-center gap-3">
-        <Avatar member={me} size={48} />
-        <div className="min-w-0"><div className="text-lg font-bold">{me?.display_name}</div><div className="muted truncate text-sm">{session?.user.email} · {me?.role === 'admin' ? 'Administrator' : 'Adult'}</div></div>
-      </Card>
-      <div className="card mt-4 divide-y divide-stone-100 p-0 dark:divide-stone-800">
-        <Row to="/settings/profile" icon={<UserRound />} label="My profile" sub="Name and color" />
-        <Row to="/settings/family" icon={<Users />} label="Family" sub="Members, kids, invitations, pets" />
-        <Row to="/settings/household" icon={<Home />} label="Household rules" sub={isAdmin ? 'Time zone, potty timer, escalation' : 'View household settings'} />
-        <Row to="/settings/notifications" icon={<Bell />} label="Notifications" sub="Push, quiet hours, daily briefings" />
-        <Row to="/settings/privacy" icon={<Shield />} label="Privacy & data" sub="Calendar sharing, leaving, deleting" />
-        <Row to="/settings/install" icon={<Smartphone />} label="Install on your phone" sub="Add Homebase to your Home Screen" />
+      <PageHeader title="Settings" back="/" />
+      <div className="flex items-center gap-4 pb-2">
+        <Avatar member={me} size={60} />
+        <div className="min-w-0"><div className="text-[20px] font-semibold tracking-tight">{me?.display_name}</div><div className="truncate text-sm text-muted">{session?.user.email}</div></div>
       </div>
+      <SectionTitle>Family</SectionTitle>
+      <List>
+        <ListRow to="/settings/profile" icon={<UserRound />} label="My profile" sub="Name and color" />
+        <ListRow to="/settings/family" icon={<Users />} label="Family" sub="Members, kids, invites, pets" />
+        <ListRow to="/settings/household" icon={<Home />} label="Household" sub={isAdmin ? 'Time zone, potty timer, reminders' : 'View household settings'} />
+      </List>
+      <SectionTitle>App</SectionTitle>
+      <List>
+        <ListRow to="/settings/notifications" icon={<Bell />} label="Notifications" sub="Push, quiet hours, briefings" />
+        <div className="flex min-h-14 items-center gap-3 px-4 py-2.5">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-soft"><Moon className="h-[18px] w-[18px]" /></span>
+          <span className="flex-1 font-medium">Appearance</span>
+          <div className="w-44"><ThemePicker /></div>
+        </div>
+        <ListRow to="/settings/install" icon={<Smartphone />} label="Install on your phone" />
+        <ListRow to="/settings/privacy" icon={<Shield />} label="Privacy & data" />
+      </List>
       {households.length > 1 && (
         <>
           <SectionTitle>Switch household</SectionTitle>
-          <div className="card divide-y divide-stone-100 p-0 dark:divide-stone-800">
+          <List>
             {households.map((h) => (
-              <button key={h.id} onClick={() => { setHouseholdId(h.id); nav('/') }} className="flex min-h-12 w-full items-center gap-2 px-4 text-left">
-                <span className="flex-1 font-medium">{h.name}</span>{h.is_demo && <Badge tone="violet">Demo</Badge>}{h.id === household.id && <Badge tone="green">Current</Badge>}
-              </button>
+              <ListRow key={h.id} chevron={false} onClick={() => { setHouseholdId(h.id); nav('/') }} label={h.name}
+                right={<>{h.is_demo && <Badge tone="violet">Demo</Badge>}{h.id === household.id && <Check className="h-4 w-4" />}</>} />
             ))}
-          </div>
+          </List>
         </>
       )}
-      <div className="mt-4 flex flex-col gap-2">
-        <Button variant="secondary" onClick={() => nav('/onboarding')}>Create or try another household</Button>
-        <Button variant="ghost" onClick={() => supabase.auth.signOut()}><LogOut className="h-4 w-4" />Sign out</Button>
+      <div className="mt-8 flex flex-col gap-2.5">
+        <Button variant="secondary" size="lg" onClick={() => nav('/onboarding')}>Create or try another household</Button>
+        <Button variant="ghost" size="lg" onClick={() => supabase.auth.signOut()}><LogOut className="h-4 w-4" />Sign out</Button>
       </div>
-      <p className="muted mt-6 text-center text-xs">Homebase · Phase 1 · {household.is_demo ? 'You are viewing DEMO data' : 'Real household'}</p>
+      <p className="mt-6 text-center text-xs text-muted">Homebase · {household.name}{household.is_demo ? ' · demo data' : ''}</p>
     </div>
   )
 }
@@ -106,7 +98,7 @@ function Profile() {
       <Card>
         <Field label="Name"><input className="input" value={name} onChange={(e) => setName(e.target.value)} /></Field>
         <Field label="Your color" hint="Used for your events and tasks everywhere in Homebase.">
-          <div className="flex flex-wrap gap-2">{COLORS.map((c) => <button key={c} type="button" aria-label={`Color ${c}`} onClick={() => setColor(c)} className={`h-10 w-10 rounded-full ring-offset-2 ${color === c ? 'ring-2 ring-stone-900 dark:ring-white' : ''}`} style={{ background: c }} />)}</div>
+          <div className="flex flex-wrap gap-2">{COLORS.map((c) => <button key={c} type="button" aria-label={`Color ${c}`} onClick={() => setColor(c)} className={`h-10 w-10 rounded-full ring-offset-2 ring-offset-canvas ${color === c ? 'ring-2 ring-accent' : ''}`} style={{ background: c }} />)}</div>
         </Field>
         <Button className="w-full" onClick={save} loading={busy} disabled={!name.trim()}>Save</Button>
       </Card>
@@ -139,7 +131,7 @@ function Family() {
       <Back title="Family" subtitle="Everyone in your household" />
       {isAdmin && <Button className="mb-3 w-full" size="lg" onClick={() => setSheet({ kind: 'invite' })}><UserPlus className="h-5 w-5" />Invite a family member</Button>}
       <SectionTitle>Adults</SectionTitle>
-      <div className="card divide-y divide-stone-100 p-0 dark:divide-stone-800">
+      <div className="card divide-y divide-line p-0">
         {members.filter((m) => m.kind === 'adult').map((m) => (
           <div key={m.id} className="flex min-h-14 items-center gap-3 px-4 py-2">
             <Avatar member={m} size={36} />
@@ -159,24 +151,24 @@ function Family() {
       </div>
       {isAdmin && <Button variant="ghost" size="sm" className="mt-1" onClick={() => setSheet({ kind: 'member' })}>+ Add an adult who hasn’t joined yet</Button>}
 
-      <SectionTitle action={me?.kind === 'adult' && <button className="text-sm font-semibold text-brand-600" onClick={() => setSheet({ kind: 'member', childOnly: true })}>+ Add child</button>}>Children</SectionTitle>
-      <div className="card divide-y divide-stone-100 p-0 dark:divide-stone-800">
+      <SectionTitle action={me?.kind === 'adult' && <button className="text-sm font-semibold text-ink" onClick={() => setSheet({ kind: 'member', childOnly: true })}>+ Add child</button>}>Children</SectionTitle>
+      <div className="card divide-y divide-line p-0">
         {members.filter((m) => m.kind === 'child').length === 0 && <p className="muted p-4 text-sm">Add your kids so pickups, schools and activities can be linked to them.</p>}
         {members.filter((m) => m.kind === 'child').map((m) => (
           <button key={m.id} onClick={() => setSheet({ kind: 'member', member: m, childOnly: true })} className="flex min-h-14 w-full items-center gap-3 px-4 py-2 text-left">
             <Avatar member={m} size={36} />
             <div className="min-w-0 flex-1"><div className="font-semibold">{m.display_name}</div><div className="muted text-xs">{[m.school, m.grade, m.dismissal_time && `out at ${m.dismissal_time.slice(0, 5)}`].filter(Boolean).join(' · ') || 'Tap to add school details'}</div></div>
-            <ChevronRight className="h-4 w-4 text-stone-400" />
+            <ChevronRight className="h-4 w-4 text-muted" />
           </button>
         ))}
       </div>
 
-      <SectionTitle action={me?.kind === 'adult' && <button className="text-sm font-semibold text-brand-600" onClick={() => setSheet({ kind: 'pet' })}>+ Add pet</button>}>Pets</SectionTitle>
-      <div className="card divide-y divide-stone-100 p-0 dark:divide-stone-800">
+      <SectionTitle action={me?.kind === 'adult' && <button className="text-sm font-semibold text-ink" onClick={() => setSheet({ kind: 'pet' })}>+ Add pet</button>}>Pets</SectionTitle>
+      <div className="card divide-y divide-line p-0">
         {pets.length === 0 && <p className="muted p-4 text-sm">No pets yet.</p>}
         {pets.map((p) => (
           <button key={p.id} onClick={() => setSheet({ kind: 'pet', pet: p })} className="flex min-h-14 w-full items-center gap-3 px-4 py-2 text-left">
-            <Dog className="h-6 w-6 text-brand-500" /><div className="flex-1"><div className="font-semibold">{p.name}</div><div className="muted text-xs">{p.breed}</div></div><ChevronRight className="h-4 w-4 text-stone-400" />
+            <Dog className="h-6 w-6 text-ink" /><div className="flex-1"><div className="font-semibold">{p.name}</div><div className="muted text-xs">{p.breed}</div></div><ChevronRight className="h-4 w-4 text-muted" />
           </button>
         ))}
       </div>
@@ -184,10 +176,10 @@ function Family() {
       {isAdmin && openInvites.length > 0 && (
         <>
           <SectionTitle>Open invitations</SectionTitle>
-          <div className="card divide-y divide-stone-100 p-0 dark:divide-stone-800">
+          <div className="card divide-y divide-line p-0">
             {openInvites.map((i) => (
               <div key={i.id} className="flex min-h-12 items-center gap-3 px-4 py-2 text-sm">
-                <Link2 className="h-4 w-4 text-stone-400" />
+                <Link2 className="h-4 w-4 text-muted" />
                 <div className="flex-1"><b>{i.invited_name ?? 'Invite link'}</b> · {i.role}<div className="muted text-xs">Expires {fmtWhen(i.expires_at, tz)}</div></div>
                 <Button size="sm" variant="ghost" className="text-red-600" onClick={() => revoke(i.id)}>Cancel</Button>
               </div>
@@ -229,7 +221,7 @@ function MemberSheet({ open, onClose, member, childOnly }: { open: boolean; onCl
       <div className="flex gap-2">{member && isAdmin && <Button variant="ghost" className="text-red-600" onClick={remove}>Remove</Button>}<Button className="flex-1" onClick={save} loading={busy} disabled={!f.name.trim()}>Save</Button></div>
     }>
       <Field label="Name"><input className="input" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
-      <Field label="Color"><div className="flex flex-wrap gap-2">{COLORS.map((c) => <button key={c} type="button" aria-label={`Color ${c}`} onClick={() => setF({ ...f, color: c })} className={`h-9 w-9 rounded-full ring-offset-2 ${f.color === c ? 'ring-2 ring-stone-900' : ''}`} style={{ background: c }} />)}</div></Field>
+      <Field label="Color"><div className="flex flex-wrap gap-2">{COLORS.map((c) => <button key={c} type="button" aria-label={`Color ${c}`} onClick={() => setF({ ...f, color: c })} className={`h-9 w-9 rounded-full ring-offset-2 ${f.color === c ? 'ring-2 ring-line' : ''}`} style={{ background: c }} />)}</div></Field>
       {(childOnly || member?.kind === 'child') && (
         <>
           <div className="grid grid-cols-2 gap-3">
@@ -272,7 +264,7 @@ function InviteSheet({ open, onClose, member }: { open: boolean; onClose: () => 
           <Field label="Their name"><input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Dad" /></Field>
           <Field label="Role">
             <div className="grid grid-cols-2 gap-2">
-              {(['adult', 'admin'] as const).map((r) => <button key={r} type="button" onClick={() => setRole(r)} className={`min-h-12 rounded-xl text-sm font-semibold ring-1 ${role === r ? 'bg-brand-500 text-white ring-brand-500' : 'bg-white ring-stone-200 dark:bg-stone-800 dark:ring-stone-700'}`}>{r === 'admin' ? 'Administrator' : 'Adult'}</button>)}
+              {(['adult', 'admin'] as const).map((r) => <button key={r} type="button" onClick={() => setRole(r)} className={`min-h-12 rounded-2xl text-sm font-semibold ring-1 ${role === r ? 'bg-accent text-accent-fg ring-accent' : 'bg-surface ring-line'}`}>{r === 'admin' ? 'Administrator' : 'Adult'}</button>)}
             </div>
           </Field>
           <p className="muted mb-3 text-xs">The link works once and expires in 7 days. You can cancel it at any time.</p>
@@ -281,7 +273,7 @@ function InviteSheet({ open, onClose, member }: { open: boolean; onClose: () => 
       ) : (
         <>
           <p className="mb-2 text-sm">Send this private link to {name || 'them'} by text or email. They’ll create an account and join your household.</p>
-          <div className="mb-3 break-all rounded-xl bg-white p-3 font-mono text-xs ring-1 ring-stone-200 dark:bg-stone-800 dark:ring-stone-700">{link}</div>
+          <div className="mb-3 break-all rounded-2xl bg-surface p-3 font-mono text-xs ring-1 ring-line">{link}</div>
           <div className="flex gap-2">
             <Button className="flex-1" onClick={share}>Share link</Button>
             <Button variant="secondary" onClick={async () => { await navigator.clipboard.writeText(link); toast.success('Copied') }}><Copy className="h-4 w-4" />Copy</Button>
@@ -383,7 +375,7 @@ function Notifications() {
     <div>
       <Back title="Notifications" />
       <Card>
-        <div className="mb-1 font-bold">This device</div>
+        <div className="mb-1 font-semibold">This device</div>
         {support.ok ? (
           <>
             <p className="muted mb-3 text-sm">{subscribed ? 'Push notifications are on for this device.' : 'Turn on push to get reminders even when Homebase is closed.'}</p>
@@ -395,7 +387,7 @@ function Notifications() {
         ) : (
           <>
             <p className="text-sm">{PUSH_HELP[support.reason]}</p>
-            {support.reason === 'ios-not-installed' && <Link to="/settings/install" className="mt-2 inline-block text-sm font-semibold text-brand-600">How to install →</Link>}
+            {support.reason === 'ios-not-installed' && <Link to="/settings/install" className="mt-2 inline-block text-sm font-semibold text-ink">How to install →</Link>}
             <div className="mt-3"><Button variant="ghost" size="sm" onClick={test} loading={busy === 'test'}>Send an in-app test</Button></div>
           </>
         )}
@@ -403,7 +395,7 @@ function Notifications() {
       </Card>
 
       <SectionTitle>What to send me</SectionTitle>
-      <Card className="divide-y divide-stone-100 py-1 dark:divide-stone-800">
+      <Card className="divide-y divide-line py-1">
         <Toggle checked={prefs.push_enabled} onChange={(v) => save({ ...prefs, push_enabled: v })} label="Push notifications" description="Off = in-app only, on every device" />
         <Toggle checked={prefs.task_reminders} onChange={(v) => save({ ...prefs, task_reminders: v })} label="My task reminders" description="Before tasks I’m responsible for, and overdue alerts" />
         <Toggle checked={prefs.escalations} onChange={(v) => save({ ...prefs, escalations: v })} label="Tasks nobody has taken" description="Only when I’m free or was asked" />
@@ -420,7 +412,7 @@ function Notifications() {
       </Card>
 
       <SectionTitle>Daily briefings</SectionTitle>
-      <Card className="divide-y divide-stone-100 py-1 dark:divide-stone-800">
+      <Card className="divide-y divide-line py-1">
         <div className="flex items-center gap-3 py-2">
           <div className="flex-1"><Toggle checked={prefs.morning_enabled} onChange={(v) => save({ ...prefs, morning_enabled: v })} label="Morning overview" description="Today’s plan, pickups, what still needs someone" /></div>
           <input type="time" className="input !w-28" value={prefs.morning_time.slice(0, 5)} onChange={(e) => e.target.value && save({ ...prefs, morning_time: e.target.value })} />
@@ -433,7 +425,7 @@ function Notifications() {
           <Button size="sm" variant="ghost" onClick={() => showPreview('briefing_morning')}>Preview morning</Button>
           <Button size="sm" variant="ghost" onClick={() => showPreview('briefing_evening')}>Preview evening</Button>
         </div>
-        {preview && <div className="rounded-xl bg-stone-50 p-3 text-sm dark:bg-stone-800"><b>{preview.title}</b><p className="whitespace-pre-line">{preview.body}</p></div>}
+        {preview && <div className="rounded-2xl bg-soft p-3 text-sm"><b>{preview.title}</b><p className="whitespace-pre-line">{preview.body}</p></div>}
       </Card>
     </div>
   )
@@ -471,7 +463,7 @@ function Privacy() {
       {isAdmin && (audit.data ?? []).length > 0 && (
         <>
           <SectionTitle>Recent admin activity</SectionTitle>
-          <div className="card divide-y divide-stone-100 p-0 text-sm dark:divide-stone-800">
+          <div className="card divide-y divide-line p-0 text-sm">
             {(audit.data ?? []).map((a) => <div key={a.id} className="px-4 py-2"><b>{a.action}</b> {a.entity} <span className="muted">· {fmtWhen(a.created_at, household.timezone)}</span></div>)}
           </div>
         </>
