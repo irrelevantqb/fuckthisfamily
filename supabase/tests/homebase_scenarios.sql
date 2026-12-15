@@ -514,6 +514,85 @@ begin
   perform pg_temp.as_admin();
 end $$;
 
+-- ---------------------------------------------------------------- Routines: one day, and weekday split
+do $$
+declare h uuid := pg_temp.g('h'); sid uuid; wed uuid; n int; bad int; req uuid;
+  tz text := 'America/Los_Angeles';
+begin
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a2');
+  sid := public.create_routine(h, 'School run', now() + interval '1 day', '{"freq":"weekly","days":[1,2,3,4,5]}'::jsonb,
+                               pg_temp.g('dad'), 30, 'dropoff');
+  -- Mom takes one Wednesday, right away
+  select id into wed from public.tasks where series_id = sid and extract(dow from due_at at time zone tz) = 3 order by due_at limit 1;
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
+  perform public.take_day(wed);
+  perform pg_temp.ok((select assignee_member_id = pg_temp.g('mom') and status = 'accepted' from public.tasks where id = wed),
+                     'D1 Mom takes one Wednesday right away');
+  perform pg_temp.ok((select count(*) from public.tasks where series_id = sid and id <> wed
+                      and assignee_member_id is distinct from pg_temp.g('dad')) = 0, 'D1 every other day is still Dad''s');
+  perform pg_temp.as_admin();
+  perform pg_temp.ok(exists (select 1 from public.scheduled_notifications where task_id = wed and kind = 'task_accepted'
+                     and target_member_id = pg_temp.g('dad')), 'D1 Dad is told Mom is doing that day');
+  -- Mom volunteers for every Monday
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
+  perform public.take_weekdays(sid, '{1}');
+  select count(*) filter (where extract(dow from due_at at time zone tz) = 1 and assignee_member_id <> pg_temp.g('mom')),
+         count(*) filter (where extract(dow from due_at at time zone tz) in (2,4,5) and assignee_member_id <> pg_temp.g('dad'))
+    into n, bad from public.tasks where series_id = sid;
+  perform pg_temp.ok(n = 0 and bad = 0, format('D2 Mondays are Mom''s, Tue/Thu/Fri stay Dad''s (n=%s bad=%s)', n, bad));
+  perform pg_temp.as_admin();
+  perform pg_temp.ok(exists (select 1 from public.scheduled_notifications where target_member_id = pg_temp.g('dad')
+                     and kind = 'routine_changed' and payload ->> 'title' like 'Mom is taking Mondays%'), 'D2 Dad is told about Mondays');
+  delete from public.tasks where series_id = sid and due_at > now() + interval '7 days';
+  perform internal.materialize_all_series();
+  perform pg_temp.ok((select bool_and(assignee_member_id = pg_temp.g('mom')) from public.tasks where series_id = sid
+                      and extract(dow from due_at at time zone tz) = 1), 'D2 new Mondays keep going to Mom');
+  -- Dad asks Grandma to take Fridays: needs her yes
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a2');
+  req := public.request_series_owner(sid, pg_temp.g('gma'), 'Fridays are hard', '{5}');
+  perform pg_temp.ok((select bool_and(assignee_member_id = pg_temp.g('dad')) from public.tasks where series_id = sid
+                      and extract(dow from due_at at time zone tz) = 5), 'D3 Fridays stay Dad''s until Grandma says yes');
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a3');
+  perform public.respond_series_request(req, 'accept');
+  perform pg_temp.ok((select bool_and(assignee_member_id = pg_temp.g('gma')) from public.tasks where series_id = sid
+                      and extract(dow from due_at at time zone tz) = 5), 'D3 Fridays are Grandma''s after she accepts');
+  perform pg_temp.ok((select day_owners from public.task_series where id = sid) = jsonb_build_object('1', pg_temp.g('mom'), '5', pg_temp.g('gma')),
+                     'D3 routine records who does which weekday');
+  -- whole-routine handover keeps the weekday owners
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a2');
+  req := public.request_series_owner(sid, pg_temp.g('gma'));
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a3');
+  perform public.respond_series_request(req, 'accept');
+  perform pg_temp.ok((select bool_and(assignee_member_id = pg_temp.g('mom')) from public.tasks where series_id = sid
+                      and extract(dow from due_at at time zone tz) = 1 and status = 'accepted'), 'D4 handover keeps Mom''s Mondays');
+  perform pg_temp.ok((select bool_and(assignee_member_id = pg_temp.g('gma')) from public.tasks where series_id = sid
+                      and extract(dow from due_at at time zone tz) in (2,4) and id <> wed), 'D4 Tue/Thu go to Grandma');
+  -- Mom gives Mondays back
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
+  perform public.release_weekdays(sid, '{1}');
+  perform pg_temp.ok((select bool_and(assignee_member_id = pg_temp.g('gma')) from public.tasks where series_id = sid
+                      and extract(dow from due_at at time zone tz) = 1), 'D5 Mondays go back to the main owner');
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a2');
+  begin
+    perform public.release_weekdays(sid, '{2}');
+    raise exception 'FAILED: released someone else''s day';
+  exception when sqlstate '42501' then raise notice 'ok - D5 you can only give back your own days';
+  end;
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
+  -- taking every day makes you responsible
+  perform public.take_weekdays(sid, '{1,2,3,4,5}');
+  perform pg_temp.ok((select owner_member_id = pg_temp.g('mom') and day_owners = '{}' from public.task_series where id = sid),
+                     'D6 taking every day makes Mom responsible');
+  -- outsiders and kids without a login can't take days
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000b1');
+  begin
+    perform public.take_day(wed);
+    raise exception 'FAILED: outsider took a day';
+  exception when sqlstate '42501' then raise notice 'ok - D7 outsiders cannot take days';
+  end;
+  perform pg_temp.as_admin();
+end $$;
+
 -- ---------------------------------------------------------------- Test 16: household isolation
 insert into storage.objects (bucket_id, name, owner_id)
 values ('household-files', current_setting('t.h') || '/tasks/slip.pdf', '00000000-0000-0000-0000-0000000000a1');

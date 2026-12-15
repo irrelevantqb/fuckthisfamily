@@ -7,8 +7,8 @@ import { toast } from 'sonner'
 import { useHH } from '../app/household'
 import { Avatar, Button, Chip, Empty, Field, IconButton, List, ListRow, SectionTitle, Sheet, Spinner } from '../components/ui'
 import { KIND_META } from '../components/tasks'
-import { HandoverSheet, routineLabel, SERIES_KEYS } from '../components/routines'
-import { AskCard } from '../components/requests'
+import { daysLabel, HandoverSheet, ownerForDay, routineLabel, scheduleDays, SERIES_KEYS, TakeDaysSheet, whoLabel } from '../components/routines'
+import { AskCard, firstDay } from '../components/requests'
 import { supabase } from '../lib/supabase'
 import { errorMessage, isConflict, must } from '../lib/errors'
 import { useRpc, useSeriesRequests } from '../lib/queries'
@@ -19,7 +19,7 @@ export default function RoutinePage() {
   const { id = '' } = useParams()
   const { hid, tz, me, memberById, isAdmin, pets } = useHH()
   const nav = useNavigate()
-  const [sheet, setSheet] = useState<null | 'more' | 'handover' | 'edit' | 'decline'>(null)
+  const [sheet, setSheet] = useState<null | 'more' | 'handover' | 'edit' | 'decline' | 'take-days'>(null)
   const [declineMsg, setDeclineMsg] = useState('')
   const [params] = useSearchParams()
   const [showDetails, setShowDetails] = useState(params.get('details') === '1')
@@ -37,6 +37,8 @@ export default function RoutinePage() {
   const respond = useRpc('respond_series_request', { invalidate: SERIES_KEYS })
   const take = useRpc('request_series_owner', { invalidate: SERIES_KEYS, success: 'It’s yours — every day is now on you' })
   const withdraw = useRpc('cancel_series_request', { invalidate: SERIES_KEYS, success: 'Request withdrawn' })
+  const takeDay = useRpc('take_day', { invalidate: SERIES_KEYS, success: 'That day is yours — they’ve been told' })
+  const release = useRpc('release_weekdays', { invalidate: SERIES_KEYS, success: 'Given back — they’ve been told' })
   const end = useRpc('end_series', { invalidate: SERIES_KEYS, success: 'Stopped repeating — upcoming days were removed' })
 
   if (sQ.isLoading) return <Spinner />
@@ -53,7 +55,7 @@ export default function RoutinePage() {
   const related = memberById(s.related_member_id)
 
   if (myReq && s.active && !showDetails) {
-    const first = (daysQ.data ?? []).find((t) => t.due_at && t.due_at > new Date().toISOString())?.due_at ?? null
+    const first = firstDay(daysQ.data ?? [], s.id, myReq.days, tz)
     return (
       <div className="pb-8">
         <div className="flex items-center pb-2 pt-3"><IconButton label="Back" onClick={() => nav(-1)}><ChevronLeft /></IconButton></div>
@@ -62,6 +64,18 @@ export default function RoutinePage() {
       </div>
     )
   }
+
+  const split = whoLabel(s, memberById)
+  const sched = scheduleDays(s)
+  const myDays = sched.filter((d) => s.day_owners?.[String(d)] === me?.id)
+  const allMine = sched.length > 0 && sched.every((d) => ownerForDay(s, d) === me?.id)
+  const groups: [string | null, number[]][] = []
+  for (const d of sched) {
+    const who = ownerForDay(s, d)
+    const g = groups.find(([w]) => w === who)
+    if (g) g[1].push(d); else groups.push([who, [d]])
+  }
+  const dowOf = (iso: string) => Number(fmt(iso, tz, 'i')) % 7
 
   const ownerLine = !s.active ? 'Stopped'
     : s.owner_status === 'accepted' ? (ownerIsMe ? 'You' : owner?.display_name)
@@ -81,19 +95,35 @@ export default function RoutinePage() {
         <p className="mt-1.5 text-[15px] text-muted">{routineLabel(s)} · {durationLabel(s.duration_min)}</p>
       </div>
 
-      <div className="card mt-5 flex items-center gap-3 py-4">
-        {owner && s.owner_status !== 'none' ? <Avatar member={owner} size={44} /> : <span className="flex h-11 w-11 items-center justify-center rounded-full border border-dashed border-line-strong text-lg text-muted">?</span>}
-        <div className="min-w-0 flex-1">
-          <div className="text-sm text-muted">Responsible</div>
-          <div className="text-[17px] font-semibold">{ownerLine}</div>
+      {split && s.active ? (
+        <div className="card mt-5 py-3">
+          <div className="pb-1 text-sm text-muted">Who does which day</div>
+          {groups.map(([who, ds]) => {
+            const m = memberById(who)
+            return (
+              <div key={who ?? 'open'} className="flex items-center gap-3 py-2">
+                {m ? <Avatar member={m} size={36} /> : <span className="flex h-9 w-9 items-center justify-center rounded-full border border-dashed border-line-strong text-muted">?</span>}
+                <span className="flex-1 text-[17px] font-semibold">{who === me?.id ? 'You' : m?.display_name ?? 'No one yet'}</span>
+                <span className="text-sm text-muted">{daysLabel(ds)}</span>
+              </div>
+            )
+          })}
         </div>
-      </div>
+      ) : (
+        <div className="card mt-5 flex items-center gap-3 py-4">
+          {owner && s.owner_status !== 'none' ? <Avatar member={owner} size={44} /> : <span className="flex h-11 w-11 items-center justify-center rounded-full border border-dashed border-line-strong text-lg text-muted">?</span>}
+          <div className="min-w-0 flex-1">
+            <div className="text-sm text-muted">Responsible</div>
+            <div className="text-[17px] font-semibold">{ownerLine}</div>
+          </div>
+        </div>
+      )}
 
       {reqs.filter((r) => r.kind === 'handover' || r.requested_member_id !== s.owner_member_id).map((r) => (
         <div key={r.id} className="card mt-2.5 py-4 text-sm">
           <div className="flex items-center gap-2.5">
             <Avatar member={memberById(r.requested_member_id)} size={26} />
-            <span className="flex-1"><span className="font-medium">{memberById(r.requested_member_id)?.display_name}</span> <span className="text-muted">was asked to take over · waiting</span></span>
+            <span className="flex-1"><span className="font-medium">{memberById(r.requested_member_id)?.display_name}</span> <span className="text-muted">{r.days ? `was asked to take ${daysLabel(r.days)}` : 'was asked to take over'} · waiting</span></span>
             {r.requested_by_member_id === me?.id && <button onClick={() => withdraw.mutate({ p_request: r.id })} className="text-xs font-medium text-muted">Withdraw</button>}
           </div>
           {r.message && <p className="mt-2 text-muted">“{r.message}”</p>}
@@ -105,7 +135,7 @@ export default function RoutinePage() {
           {myReq ? (
             <>
               <p className="mb-3 text-center text-sm text-muted">
-                {memberById(myReq.requested_by_member_id)?.display_name ?? 'Someone'} asked you to be responsible{myReq.kind === 'handover' ? ' from now on' : ''}.
+                {memberById(myReq.requested_by_member_id)?.display_name ?? 'Someone'} asked you {myReq.days ? `to take ${daysLabel(myReq.days)}` : `to be responsible${myReq.kind === 'handover' ? ' from now on' : ''}`}.
                 {myReq.message && <> “{myReq.message}”</>}
                 <br />Accept once and every day is yours.
               </p>
@@ -117,9 +147,17 @@ export default function RoutinePage() {
             </>
           ) : s.owner_status === 'none' && me?.user_id ? (
             <Button size="lg" className="w-full" loading={take.isPending} onClick={() => take.mutate({ p_series: s.id, p_member: me.id })}>I’ll be responsible</Button>
-          ) : canManage ? (
-            <Button size="lg" variant="secondary" className="w-full" onClick={() => setSheet('handover')}>{s.owner_status === 'none' ? 'Ask someone' : 'Ask for a change'}</Button>
+          ) : canManage || myDays.length > 0 ? (
+            <Button size="lg" variant="secondary" className="w-full" onClick={() => setSheet('handover')}>{s.owner_status === 'none' && !myDays.length ? 'Ask someone' : 'Ask for a change'}</Button>
           ) : null}
+          {me?.user_id && (sched.length > 1 && !allMine || myDays.length > 0) && (
+            <div className="mt-2.5 flex flex-wrap justify-center gap-x-5 gap-y-1">
+              {sched.length > 1 && !allMine && <button className="py-2 text-sm font-medium" onClick={() => setSheet('take-days')}>I’ll do some days</button>}
+              {myDays.length > 0 && <button className="py-2 text-sm font-medium text-muted"
+                onClick={() => { if (confirm(`Stop doing ${daysLabel(myDays)}? They go back to ${owner && s.owner_status === 'accepted' ? owner.display_name : 'the family'}.`)) release.mutate({ p_series: s.id, p_days: myDays }) }}>
+                Stop doing {daysLabel(myDays)}</button>}
+            </div>
+          )}
         </div>
       )}
 
@@ -128,7 +166,9 @@ export default function RoutinePage() {
         <List>
           {(daysQ.data ?? []).map((t) => {
             const who = memberById(t.assignee_member_id)
-            const covering = who && t.assignee_member_id !== s.owner_member_id
+            const covering = who && t.due_at && t.assignee_member_id !== ownerForDay(s, dowOf(t.due_at))
+            const canTake = s.active && me?.user_id && t.assignee_member_id !== me.id
+              && ['unassigned', 'requested', 'declined', 'accepted', 'overdue'].includes(t.status)
             const sub = t.status === 'completed' ? 'Done'
               : t.help_wanted ? `${who?.display_name ?? 'Someone'} asked for help`
               : covering ? `${who.display_name} covering`
@@ -137,9 +177,13 @@ export default function RoutinePage() {
             return (
               <ListRow key={t.id} to={`/tasks/${t.id}`}
                 icon={<span className="text-[11px] font-semibold uppercase">{fmt(t.due_at, tz, 'EEE')}</span>}
-                label={<span className={clsx(t.status === 'completed' && 'text-muted line-through')}>{fmtDay(inTz(t.due_at!, tz), tz)} · {fmt(t.due_at, tz)}</span>}
-                sub={<span className={clsx((t.help_wanted || covering) && 'font-medium text-ink')}>{sub}</span>}
-                right={who ? <Avatar member={who} size={26} /> : undefined} />
+                label={<span className={clsx(t.status === 'completed' && 'text-muted line-through')}>{fmtDay(inTz(t.due_at!, tz), tz)}</span>}
+                sub={<span className={clsx((t.help_wanted || covering) && 'font-medium text-ink')}>{fmt(t.due_at, tz)} · {sub}</span>}
+                right={<span className="flex items-center gap-2">
+                  {canTake && <button className="rounded-full bg-soft px-3 py-1.5 text-xs font-semibold"
+                    onClick={(e) => { e.preventDefault(); e.stopPropagation(); takeDay.mutate({ p_task: t.id }) }}>I’ll do it</button>}
+                  {who && <Avatar member={who} size={26} />}
+                </span>} />
             )
           })}
         </List>
@@ -164,6 +208,7 @@ export default function RoutinePage() {
             onClick={() => { setSheet(null); if (confirm('Stop this routine? Upcoming days will be removed; past ones stay in history.')) end.mutate({ p_series: s.id }) }} />
         </List>
       </Sheet>
+      <TakeDaysSheet open={sheet === 'take-days'} onClose={() => setSheet(null)} series={s} />
       <HandoverSheet open={sheet === 'handover'} onClose={() => setSheet(null)} series={s} title={s.owner_status === 'none' ? 'Who should be responsible?' : 'Ask for a change'} />
       {sheet === 'edit' && <EditRoutineSheet series={s} onClose={() => setSheet(null)} />}
       <Sheet open={sheet === 'decline'} onClose={() => setSheet(null)} title="Decline" footer={

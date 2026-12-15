@@ -6,7 +6,7 @@ import { Avatar, Button, Empty, IconButton, List, ListRow, PageHeader, Segmented
 import { TaskCard, TaskFormSheet } from '../components/tasks'
 import { useOpenRequests, useSeries, useSeriesRequests, useTasks } from '../lib/queries'
 import { collapseSeries } from '../lib/recurrence'
-import { routineLabel } from '../components/routines'
+import { routineLabel, whoLabel } from '../components/routines'
 import { fmtDay, inTz } from '../lib/time'
 import type { Task } from '../lib/types'
 
@@ -65,7 +65,7 @@ export default function TasksPage() {
               const waiting = (seriesReqs ?? []).find((r) => r.series_id === x.id)
               const sub = x.owner_status === 'pending' || waiting
                 ? `${routineLabel(x)} · Waiting for ${memberById((waiting ?? { requested_member_id: x.owner_member_id }).requested_member_id)?.display_name ?? 'an answer'}`
-                : x.owner_status === 'none' ? `${routineLabel(x)} · No one responsible` : routineLabel(x)
+                : whoLabel(x, memberById) ?? (x.owner_status === 'none' ? `${routineLabel(x)} · No one responsible` : routineLabel(x))
               return (
                 <ListRow key={x.id} to={`/routines/${x.id}`} label={x.title} sub={sub}
                   icon={owner && x.owner_status === 'accepted' ? <Avatar member={owner} size={36} /> : <Repeat />} />

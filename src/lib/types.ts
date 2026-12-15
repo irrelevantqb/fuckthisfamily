@@ -52,12 +52,12 @@ export interface TaskSeries {
   location: string | null; related_member_id: string | null; related_pet_id: string | null
   duration_min: number; reminder_minutes: number[]; checklist: ChecklistItem[]; priority: Priority; notes: string | null
   recurrence: Recurrence; start_time: string; starts_on: string; ends_on: string | null
-  owner_member_id: string | null; owner_status: 'pending' | 'accepted' | 'none'
+  owner_member_id: string | null; owner_status: 'pending' | 'accepted' | 'none'; day_owners: Record<string, string>
   created_by_member_id: string | null; active: boolean; version: number; created_at: string; updated_at: string
 }
 export interface SeriesRequest {
   id: string; household_id: string; series_id: string; requested_member_id: string; requested_by_member_id: string | null
-  kind: 'own' | 'handover'; status: TaskRequest['status']; message: string | null; response_message: string | null
+  kind: 'own' | 'handover'; days: number[] | null; status: TaskRequest['status']; message: string | null; response_message: string | null
   created_at: string; responded_at: string | null
 }
 export interface TaskRequest {

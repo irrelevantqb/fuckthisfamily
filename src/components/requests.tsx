@@ -8,10 +8,10 @@ import { useHH, useNow } from '../app/household'
 import { supabase } from '../lib/supabase'
 import { errorMessage, must } from '../lib/errors'
 import { useOpenRequests, useSeries, useSeriesRequests, useTasks } from '../lib/queries'
-import { durationLabel, fmtWhen, relative } from '../lib/time'
+import { durationLabel, fmt, fmtWhen, relative } from '../lib/time'
 import type { SeriesRequest, Task, TaskRequest, TaskSeries } from '../lib/types'
 import { KIND_META } from './tasks'
-import { routineLabel, SERIES_KEYS } from './routines'
+import { daysLabel, routineLabel, SERIES_KEYS } from './routines'
 import { Avatar, Button } from './ui'
 
 /** Something someone asked me to do that is waiting for my yes or no. */
@@ -19,9 +19,17 @@ export type Ask =
   | { type: 'task'; id: string; req: TaskRequest; task: Task; at: string | null }
   | { type: 'routine'; id: string; req: SeriesRequest; series: TaskSeries; at: string | null }
 
+/** The next upcoming day of a routine, optionally only on the given weekdays. */
+export function firstDay(tasks: Task[], seriesId: string, days: number[] | null, tz?: string): string | null {
+  const now = new Date().toISOString()
+  return tasks.filter((t) => t.series_id === seriesId && t.due_at && t.due_at > now
+    && (!days || days.includes(Number(fmt(t.due_at, tz ?? 'UTC', 'i')) % 7)))
+    .map((t) => t.due_at!).sort()[0] ?? null
+}
+
 /** Everything waiting for my answer, soonest first. */
 export function useMyAsks(): Ask[] {
-  const { hid, me } = useHH()
+  const { hid, me, tz } = useHH()
   const tasks = useTasks(hid).data
   const reqs = useOpenRequests(hid).data
   const series = useSeries(hid).data
@@ -37,25 +45,25 @@ export function useMyAsks(): Ask[] {
     for (const r of sreqs ?? []) {
       if (r.requested_member_id !== me.id) continue
       const s = (series ?? []).find((x) => x.id === r.series_id)
-      const first = (tasks ?? []).filter((t) => t.series_id === r.series_id && t.due_at && t.due_at > new Date().toISOString())
-        .map((t) => t.due_at!).sort()[0] ?? null
+      const first = firstDay(tasks ?? [], r.series_id, r.days, tz)
       if (s) out.push({ type: 'routine', id: r.id, req: r, series: s, at: first })
     }
     return out.sort((a, b) => ((a.at ?? '9') > (b.at ?? '9') ? 1 : -1))
-  }, [me, tasks, reqs, series, sreqs])
+  }, [me, tasks, reqs, series, sreqs, tz])
 }
 
 function askVerb(a: Ask) {
-  if (a.type === 'routine') return a.req.kind === 'handover' ? 'wants you to take this over' : 'asked you to be responsible'
+  if (a.type === 'routine') return a.req.days ? `asked you to take ${daysLabel(a.req.days)}` : a.req.kind === 'handover' ? 'wants you to take this over' : 'asked you to be responsible'
   return a.req.kind === 'cover' ? 'needs you to cover this' : a.req.kind === 'transfer' ? 'wants you to take this over' : 'is asking you'
 }
 
 /** How pressing it is: how soon it starts, and a tone for the pill. */
-function urgency(at: string | null, now: Date): { label: string; hot: boolean } {
+function urgency(at: string | null, now: Date, tz: string): { label: string; hot: boolean } {
   if (!at) return { label: 'Needs your answer', hot: false }
   const mins = (+new Date(at) - +now) / 60000
   if (mins < 0) return { label: `Started ${relative(at, now)}`, hot: true }
   if (mins <= 180) return { label: `Starts ${relative(at, now)}`, hot: true }
+  if (mins > 20 * 60) return { label: `Starts ${fmtWhen(at, tz)}`, hot: false }
   return { label: `Starts ${relative(at, now)}`, hot: false }
 }
 
@@ -78,7 +86,7 @@ export function AskCard({ ask, onAnswered, onDetails, footer }: { ask: Ask; onAn
   const src = ask.type === 'task' ? ask.task : ask.series
   const related = memberById(src.related_member_id)
   const pet = pets.find((p) => p.id === src.related_pet_id)
-  const u = urgency(ask.at, now)
+  const u = urgency(ask.at, now, tz)
 
   async function answer(action: 'accept' | 'decline') {
     setBusy(action)
@@ -87,7 +95,7 @@ export function AskCard({ ask, onAnswered, onDetails, footer }: { ask: Ask; onAn
       must(await supabase.rpc(fn, { p_request: ask.req.id, p_action: action, p_message: action === 'decline' ? msg.trim() || null : null }))
       SERIES_KEYS.forEach((k) => qc.invalidateQueries({ queryKey: [k] }))
       toast.success(action === 'accept'
-        ? ask.type === 'routine' ? 'Accepted — every day is yours' : 'Accepted — everyone can see you’ve got it'
+        ? ask.type === 'routine' ? (ask.req.days ? `Accepted — ${daysLabel(ask.req.days)} are yours` : 'Accepted — every day is yours') : 'Accepted — everyone can see you’ve got it'
         : `Declined — ${from?.display_name ?? 'they'} has been told`)
       onAnswered?.(action === 'accept')
     } catch (e) { toast.error(errorMessage(e)) } finally { setBusy(null) }
@@ -119,12 +127,12 @@ export function AskCard({ ask, onAnswered, onDetails, footer }: { ask: Ask; onAn
           <Row icon={<Clock />}>{fmtWhen(ask.task.due_at, tz)} · {durationLabel(ask.task.duration_min)}{ask.req.kind === 'cover' && <span className="text-muted"> · just this once</span>}</Row>
         ) : (
           <Row icon={<Repeat />}>{routineLabel(ask.series)} · {durationLabel(ask.series.duration_min)}
-            {ask.at && <span className="block text-sm text-muted">First one {fmtWhen(ask.at, tz)}</span>}</Row>
+            {ask.at && <span className="block text-sm text-muted">{ask.req.days ? 'Starting' : 'First one'} {fmtWhen(ask.at, tz)}</span>}</Row>
         )}
         {src.location && <Row icon={<MapPin />}>{src.location}</Row>}
         {(related || pet) && <Row icon={<UserRound />}>For {related?.display_name ?? pet?.name}</Row>}
       </div>
-      {ask.type === 'routine' && <p className="mt-3 text-center text-sm text-muted">Accept once and every day is yours. You can ask for help on any day.</p>}
+      {ask.type === 'routine' && <p className="mt-3 text-center text-sm text-muted">{ask.req.days ? `Accept once and ${daysLabel(ask.req.days)} are yours every week.` : 'Accept once and every day is yours.'} You can ask for help on any day.</p>}
 
       <div className="mt-6">
         {declining ? (

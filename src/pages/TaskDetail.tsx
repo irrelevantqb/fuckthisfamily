@@ -10,10 +10,10 @@ import { AvailabilityPanel, KIND_META, TimePickerSheet } from '../components/tas
 import { supabase } from '../lib/supabase'
 import { errorMessage, isConflict, must, showError } from '../lib/errors'
 import { useRpc, useSeries } from '../lib/queries'
-import { NeedHelpSheet, routineLabel } from '../components/routines'
+import { NeedHelpSheet, ownerForDay, routineLabel, whoLabel } from '../components/routines'
 import { AskCard } from '../components/requests'
 import { repeatLabel } from '../lib/recurrence'
-import { durationLabel, fmtWhen, isoToLocalParts, localToIso } from '../lib/time'
+import { durationLabel, fmt, fmtWhen, isoToLocalParts, localToIso } from '../lib/time'
 import type { Attachment, Priority, Task, TaskActivity, TaskComment, TaskRequest } from '../lib/types'
 
 const ACTION_TEXT: Record<string, string> = {
@@ -23,7 +23,7 @@ const ACTION_TEXT: Record<string, string> = {
   started: 'started', unassigned: 'put it back up for grabs', asked_question: 'asked a question', suggested_time: 'suggested another time',
   request_cancelled: 'withdrew the request', help_requested: 'asked everyone for help', help_withdrawn: 'no longer needs help',
   cover_requested: 'asked for cover from', covered: 'is covering this day', cover_declined: 'can’t cover this day',
-  owner_changed: 'is now responsible', overdue: 'Task became overdue', time_changed_and_accepted: 'accepted the suggested time',
+  owner_changed: 'moved this day to', took_day: 'is doing this day instead of', overdue: 'Task became overdue', time_changed_and_accepted: 'accepted the suggested time',
 }
 
 export default function TaskDetailPage() {
@@ -55,7 +55,7 @@ export default function TaskDetailPage() {
   const unassign = useRpc('unassign_task', { success: 'Back in the open pool — the family can see it needs someone', invalidate: inv })
   const cancelReq = useRpc('cancel_task_request', { success: 'Request withdrawn', invalidate: inv })
   const acceptCounter = useRpc('accept_counter_proposal', { success: 'New time confirmed', invalidate: inv })
-  const cover = useRpc('claim_task', { success: 'Thanks — you’re covering this day', invalidate: inv })
+  const cover = useRpc('take_day', { success: 'Thanks — this day is yours', invalidate: [...inv, 'series'] })
   const noHelp = useRpc('cancel_help_request', { success: 'Okay — no longer asking for help', invalidate: inv })
   const { data: seriesList } = useSeries(hid)
 
@@ -75,8 +75,11 @@ export default function TaskDetailPage() {
   const canCancel = t.created_by_member_id === me?.id || isAdmin || mine
   const Icon = KIND_META[t.kind].icon
   const series = t.series_id ? seriesList?.find((x) => x.id === t.series_id) : undefined
-  const seriesOwner = memberById(series?.owner_member_id)
-  const covering = !!series && !!t.assignee_member_id && t.assignee_member_id !== series.owner_member_id
+  const dayOwnerId = series && t.due_at ? ownerForDay(series, Number(fmt(t.due_at, tz, 'i')) % 7) : null
+  const seriesOwner = memberById(dayOwnerId ?? series?.owner_member_id)
+  const covering = !!series && !!t.assignee_member_id && !!dayOwnerId && t.assignee_member_id !== dayOwnerId
+  const canTakeDay = !!series && active && !mine && !!me?.user_id && ['unassigned', 'requested', 'declined', 'accepted', 'overdue'].includes(t.status)
+  const split = series ? whoLabel(series, memberById) : null
   const end = t.due_at ? new Date(+new Date(t.due_at) + t.duration_min * 60000).toISOString() : null
 
   async function sendComment() {
@@ -174,7 +177,8 @@ export default function TaskDetailPage() {
       {series && (
         <List className="mt-2.5">
           <ListRow to={`/routines/${series.id}`} icon={<Repeat />} label="Part of a routine"
-            sub={`${routineLabel(series)}${seriesOwner && series.owner_status === 'accepted' ? ` · ${series.owner_member_id === me?.id ? 'you’re' : seriesOwner.display_name + ' is'} responsible` : ''}`} />
+            sub={split ? `${routineLabel(series)} · ${split}`
+              : `${routineLabel(series)}${seriesOwner && series.owner_status === 'accepted' ? ` · ${series.owner_member_id === me?.id ? 'you’re' : seriesOwner.display_name + ' is'} responsible` : ''}`} />
         </List>
       )}
       {t.help_wanted && active && (
@@ -224,6 +228,11 @@ export default function TaskDetailPage() {
           <Button size="lg" variant="secondary" className="w-full" onClick={() => reopen.mutate({ p_task: id })}>Reopen</Button>
         ) : t.help_wanted && !mine && me?.user_id ? (
           <Button size="lg" className="w-full" onClick={() => cover.mutate({ p_task: id })} loading={cover.isPending}>I’ll cover it</Button>
+        ) : canTakeDay ? (
+          <>
+            <Button size="lg" className="w-full" onClick={() => cover.mutate({ p_task: id })} loading={cover.isPending}>I’ll do this one</Button>
+            <p className="mt-2 text-center text-xs text-muted">Just this day. {assignee ? `${assignee.display_name} will be told.` : ''}</p>
+          </>
         ) : mine && series && !t.help_wanted ? (
           <div className="grid grid-cols-2 gap-2.5">
             <Button size="lg" variant="secondary" onClick={() => setSheet('help')}>Need help?</Button>

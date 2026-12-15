@@ -47,6 +47,8 @@
 - **Need help?** on any day:
   - *Just this time*: ask one person, or **Anyone** (the first yes takes it). The day stays yours, and reminders keep coming to you, until someone says yes.
   - *From now on*: ask someone to take over the routine. You stay responsible until they accept.
+- **One day, right away:** anyone with a login can open any routine day (or tap **I’ll do it** in the routine’s *Coming up* list) and take just that day. The person who had it is told.
+- **Split by weekday:** on a routine page, **I’ll do some days** lets you take, say, every Monday right away; the routine then shows *Who does which day* (Mon: Mom · Tue–Fri: Dad). You can also ask someone to take some weekdays (**Ask for a change → Some days**); that waits for their one-time yes. **Stop doing Mondays** gives them back to the main person.
 - A missed day never blocks the next ones. Editing a routine updates the upcoming days but keeps days someone is covering. **Stop repeating** removes the upcoming days.
 - Kids can get their own login: Settings → Family → invite, linked to the kid's profile.
 
