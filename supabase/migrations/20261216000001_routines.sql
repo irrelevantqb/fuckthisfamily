@@ -71,16 +71,24 @@ alter table public.task_requests add constraint task_requests_kind_check
 -- Each existing series keeps its id; the latest instance decides time and owner.
 insert into public.task_series (id, household_id, title, description, kind, location, related_member_id,
   related_pet_id, priority, notes, duration_min, reminder_minutes, checklist, recurrence, start_time,
-  starts_on, owner_member_id, owner_status, created_by_member_id)
+  starts_on, owner_member_id, owner_status, created_by_member_id, active, ends_on)
 select distinct on (coalesce(t.series_id, t.id))
        coalesce(t.series_id, t.id), t.household_id, t.title, t.description, t.kind, t.location,
        t.related_member_id, t.related_pet_id, t.priority, t.notes, t.duration_min, t.reminder_minutes,
        coalesce((select jsonb_agg(item - 'done') from jsonb_array_elements(t.checklist) item), '[]'),
        t.recurrence, (t.due_at at time zone h.timezone)::time, (t.due_at at time zone h.timezone)::date,
-       t.assignee_member_id,
-       case when t.assignee_member_id is null then 'none' else 'accepted' end::public.series_owner_status,
-       t.created_by_member_id
+       coalesce(t.assignee_member_id, pr.requested_member_id),
+       case when t.assignee_member_id is not null then 'accepted'
+            when pr.id is not null then 'pending' else 'none' end::public.series_owner_status,
+       t.created_by_member_id,
+       -- a cancelled repeating task stays stopped
+       t.status <> 'cancelled',
+       case when t.status = 'cancelled' then (t.due_at at time zone h.timezone)::date end
 from public.tasks t join public.households h on h.id = t.household_id
+left join lateral (select r.id, r.requested_member_id from public.task_requests r
+                   where r.task_id = t.id and r.status = 'pending' and r.kind = 'request'
+                     and t.status = 'requested' and t.assignee_member_id is null
+                   order by r.created_at desc limit 1) pr on true
 where t.recurrence is not null and t.due_at is not null
 order by coalesce(t.series_id, t.id), t.due_at desc;
 update public.tasks set series_id = id where recurrence is not null and series_id is null;
@@ -89,6 +97,17 @@ update public.tasks t set series_id = null
 alter table public.tasks add constraint tasks_series_fk
   foreign key (series_id) references public.task_series (id) on delete set null;
 create unique index tasks_series_due_uidx on public.tasks (series_id, due_at) where series_id is not null;
+
+-- someone who was asked to do a repeating task is now asked once to be responsible for it
+with moved as (
+  update public.task_requests r set status = 'superseded', responded_at = now()
+  from public.tasks t join public.task_series s on s.id = t.series_id
+  where r.task_id = t.id and r.status = 'pending' and r.kind = 'request'
+    and s.owner_status = 'pending' and s.owner_member_id = r.requested_member_id
+  returning r.*, s.id as sid)
+insert into public.series_requests (household_id, series_id, requested_member_id, requested_by_member_id, kind, message, created_at)
+select household_id, sid, requested_member_id, requested_by_member_id, 'own', message, created_at from moved
+on conflict do nothing;
 
 -- ---------------------------------------------------------------- helpers
 -- Who can take on tasks: anyone in the household with their own login (adults, kids with accounts).
