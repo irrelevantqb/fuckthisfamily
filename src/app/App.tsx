@@ -1,0 +1,56 @@
+import { Navigate, Route, Routes, useLocation } from 'react-router'
+import { configError } from '../lib/supabase'
+import { Spinner } from '../components/ui'
+import { useHousehold } from './household'
+import Layout from './Layout'
+import AuthPage from '../pages/Auth'
+import Onboarding from '../pages/Onboarding'
+import JoinPage from '../pages/Join'
+import HomePage from '../pages/Home'
+import CalendarPage from '../pages/Calendar'
+import TasksPage from '../pages/Tasks'
+import TaskDetailPage from '../pages/TaskDetail'
+import DogPage from '../pages/Dog'
+import SettingsPage from '../pages/Settings'
+import NotificationsPage from '../pages/Notifications'
+import ComingSoon from '../pages/ComingSoon'
+
+export default function App() {
+  const { session, authLoading, households, householdsLoading, household } = useHousehold()
+  const loc = useLocation()
+
+  if (configError) return <div className="p-6 text-center">{configError}</div>
+  if (authLoading) return <Spinner label="Opening Homebase…" />
+
+  if (!session) {
+    return (
+      <Routes>
+        <Route path="/join/:token" element={<AuthPage inviteMode />} />
+        <Route path="*" element={<AuthPage />} />
+      </Routes>
+    )
+  }
+  if (loc.pathname.startsWith('/join/')) {
+    return <Routes><Route path="/join/:token" element={<JoinPage />} /></Routes>
+  }
+  if (householdsLoading) return <Spinner label="Loading your household…" />
+  if (households.length === 0 || !household) return <Onboarding />
+
+  return (
+    <Routes>
+      <Route element={<Layout />}>
+        <Route index element={<HomePage />} />
+        <Route path="calendar" element={<CalendarPage />} />
+        <Route path="tasks" element={<TasksPage />} />
+        <Route path="tasks/:id" element={<TaskDetailPage />} />
+        <Route path="dog" element={<DogPage />} />
+        <Route path="ai" element={<ComingSoon kind="ai" />} />
+        <Route path="chat" element={<ComingSoon kind="chat" />} />
+        <Route path="settings/*" element={<SettingsPage />} />
+        <Route path="notifications" element={<NotificationsPage />} />
+        <Route path="onboarding" element={<Onboarding />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Route>
+    </Routes>
+  )
+}
