@@ -8,6 +8,8 @@
 5. Optional push: `cp supabase/functions/.env.example supabase/functions/.env`, fill it in,
    `npx supabase functions serve send-push`, and point the Vault secrets (docs/ENV.md) at it.
 6. `npm run dev` → http://127.0.0.1:5173
+   Email confirmation is on (same as production): confirmation emails land in the local
+   mail viewer at http://127.0.0.1:54324.
 
 Tests:
 - `npm test` — unit tests (potty timer maths incl. DST).
@@ -29,6 +31,14 @@ Then create the two Vault secrets from docs/ENV.md.
 
 In `supabase/config.jsonc`, set `auth.site_url` and `auth.additional_redirect_urls` to your
 deployed URL before `config push` — sign-up confirmation and password-reset emails link there.
+The auth settings in `config.jsonc` mirror the hosted project's (email confirmation on,
+authenticator MFA allowed), so `config push` only changes what you edited.
+
+**Email sending:** Supabase's built-in mailer only delivers to members of your Supabase
+organization and a few messages per hour. Before inviting family, add SMTP
+(Supabase → Authentication → Emails → SMTP; e.g. Resend, Postmark) — or turn off
+"Confirm email" if you're fine with accounts working without email verification
+(nobody can see a household without an invite link either way).
 
 ## Deploying the frontend (Vercel)
 Framework preset: Vite. Build `npm run build`, output `dist`. Add the three `VITE_*` variables.

@@ -5,6 +5,8 @@ shared calendar and availability, tasks you **ask** someone to do (they accept o
 nothing is ever silently assigned), dog care with a dynamic potty timer, and reminders that
 escalate until someone takes the job.
 
+**Live:** https://homebase-liard-eta.vercel.app
+
 **Status: Phase 1.** AI assistant and family chat tabs are placeholders (Phase 2/3).
 
 | | |
