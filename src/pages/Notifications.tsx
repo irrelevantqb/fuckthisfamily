@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import clsx from 'clsx'
-import { Bell, CheckCheck } from 'lucide-react'
+import { Bell, CheckCheck, Trash2 } from 'lucide-react'
 import { useEffect } from 'react'
 import { useNavigate } from 'react-router'
 import { useHH } from '../app/household'
@@ -8,6 +8,7 @@ import { Button, Empty, PageHeader, Spinner } from '../components/ui'
 import { useNotifications } from '../lib/queries'
 import { supabase } from '../lib/supabase'
 import { fmtWhen } from '../lib/time'
+import { showError } from '../lib/errors'
 
 export default function NotificationsPage() {
   const { hid, me, tz } = useHH()
@@ -19,6 +20,12 @@ export default function NotificationsPage() {
     await supabase.rpc('mark_notifications_read', { p_household: hid, p_ids: null })
     qc.invalidateQueries({ queryKey: ['notifications'] })
   }
+  async function clearAll() {
+    if (!confirm('Clear all notifications? Chats are not affected.')) return
+    const { error } = await supabase.rpc('clear_notifications', { p_household: hid })
+    if (error) return showError(error)
+    qc.invalidateQueries({ queryKey: ['notifications'] })
+  }
   // opening the inbox marks everything as seen after a moment
   useEffect(() => {
     if (!unread.length) return
@@ -28,7 +35,8 @@ export default function NotificationsPage() {
 
   return (
     <div>
-      <PageHeader title="Notifications" subtitle="Reminders and updates for you" action={unread.length > 0 && <Button variant="ghost" size="sm" onClick={markAll}><CheckCheck className="h-4 w-4" />Mark read</Button>} />
+      <PageHeader title="Notifications" subtitle="Reminders and updates for you" action={unread.length > 0 ? <Button variant="ghost" size="sm" onClick={markAll}><CheckCheck className="h-4 w-4" />Mark read</Button>
+        : (data ?? []).length > 0 && <Button variant="ghost" size="sm" onClick={clearAll}><Trash2 className="h-4 w-4" />Clear all</Button>} />
       {isLoading ? <Spinner /> : !data?.length ? (
         <Empty icon={<Bell className="h-8 w-8" />} title="No notifications yet">Requests, reminders and daily briefings will appear here.</Empty>
       ) : (

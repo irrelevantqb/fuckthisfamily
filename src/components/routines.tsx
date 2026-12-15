@@ -10,6 +10,7 @@ import { repeatLabel } from '../lib/recurrence'
 import { DAY_NAMES, timeLabel } from '../lib/time'
 import type { Member, Task, TaskSeries } from '../lib/types'
 import { Avatar, Button, Chip, Field, Segmented, Sheet } from './ui'
+import { AskWhoPicker, type AskWho } from './tasks'
 
 export const SERIES_KEYS = ['tasks', 'task', 'requests', 'activity', 'series', 'series-requests', 'busy', 'suggest']
 const ORDER = [1, 2, 3, 4, 5, 6, 0] // Monday first
@@ -189,24 +190,31 @@ export function NeedHelpSheet({ open, onClose, task, series, onSent }: { open: b
   const [all, setAll] = useState(isOwner)
   const [days, setDays] = useState<number[]>(thisDow !== null && myDays.includes(thisDow) ? [thisDow] : [])
   const [busy, setBusy] = useState(false)
+  const [who, setWho] = useState<AskWho>('everyone')
   const always = scope === 'always' && canHandOver
+  const end = task.due_at ? new Date(+new Date(task.due_at) + task.duration_min * 60000).toISOString() : null
   const useAll = always && isOwner && all
   async function send() {
     if (always && (!member || (!useAll && !days.length))) return
     setBusy(true)
     try {
       if (always) must(await supabase.rpc('request_series_owner', { p_series: series!.id, p_member: member, p_message: msg || null, p_days: useAll ? null : days }))
-      else must(await supabase.rpc('ask_for_cover', { p_task: task.id, p_member: member ?? null, p_message: msg || null }))
+      else must(await supabase.rpc('ask_for_cover', {
+        p_task: task.id, p_member: who === 'everyone' || who === 'available' ? null : who, p_message: msg || null,
+        p_scope: who === 'available' ? 'available' : 'everyone',
+      }))
       SERIES_KEYS.forEach((k) => qc.invalidateQueries({ queryKey: [k] }))
       toast.success(always ? 'Asked — nothing changes until they accept'
-        : member ? 'Asked — it stays yours until they say yes' : 'Asked everyone — it stays yours until someone says yes')
+        : who === 'available' ? 'Asked whoever’s free — it stays yours until someone says yes'
+        : who === 'everyone' ? 'Asked everyone — it stays yours until someone says yes' : 'Asked — it stays yours until they say yes')
       setMsg(''); onClose(); onSent?.()
     } catch (e) { toast.error(errorMessage(e)) } finally { setBusy(false) }
   }
   return (
     <Sheet open={open} onClose={onClose} title="Need help?" footer={
-      <Button className="w-full" size="lg" onClick={send} loading={busy} disabled={always && (!member || (!useAll && !days.length))}>
-        {always ? (useAll ? 'Ask to take over' : `Ask to take ${days.length ? daysLabel(days) : 'those days'}`) : member ? 'Ask them' : 'Ask everyone'}
+      <Button className="w-full" size="lg" onClick={send} loading={busy} disabled={always ? (!member || (!useAll && !days.length)) : !who}>
+        {always ? (useAll ? 'Ask to take over' : `Ask to take ${days.length ? daysLabel(days) : 'those days'}`)
+          : who === 'everyone' ? 'Ask everyone' : who === 'available' ? 'Ask whoever’s free' : 'Ask them'}
       </Button>
     }>
       {canHandOver && (
@@ -223,7 +231,8 @@ export function NeedHelpSheet({ open, onClose, task, series, onSent }: { open: b
           : 'They’ll do those weekdays every week once they accept. Until then they’re still yours.')
           : 'Only this day. It stays yours, with reminders, until someone says yes.'}
       </p>
-      <PersonPicker value={member} onChange={setMember} exclude={[me?.id]} anyone={!always} />
+      {always ? <PersonPicker value={member} onChange={setMember} exclude={[me?.id]} />
+        : <AskWhoPicker from={task.due_at} to={end} excludeTask={task.id} value={who} onChange={setWho} exclude={[task.assignee_member_id]} />}
       <div className="mt-4"><Field label="Message (optional)"><input className="input" placeholder="Stuck at work late" value={msg} onChange={(e) => setMsg(e.target.value)} /></Field></div>
     </Sheet>
   )

@@ -1,9 +1,10 @@
-import { CheckSquare, Plus, Repeat } from 'lucide-react'
+import { CheckSquare, Plus, Repeat, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { useSearchParams } from 'react-router'
+import { useNavigate, useSearchParams } from 'react-router'
 import { useHH } from '../app/household'
 import { Avatar, Button, Empty, IconButton, List, ListRow, PageHeader, Segmented, Spinner } from '../components/ui'
 import { TaskCard, TaskFormSheet } from '../components/tasks'
+import { useDeleteTask } from '../components/trash'
 import { useOpenRequests, useSeries, useSeriesRequests, useTasks } from '../lib/queries'
 import { collapseSeries } from '../lib/recurrence'
 import { routineLabel, whoLabel } from '../components/routines'
@@ -14,7 +15,9 @@ type Tab = 'needs' | 'mine' | 'all' | 'routines' | 'done'
 const ACTIVE = ['unassigned', 'requested', 'accepted', 'in_progress', 'declined', 'overdue']
 
 export default function TasksPage() {
-  const { hid, me, tz, memberById } = useHH()
+  const { hid, me, tz, memberById, isAdmin } = useHH()
+  const nav = useNavigate()
+  const del = useDeleteTask()
   const [params, setParams] = useSearchParams()
   const [tab, setTab] = useState<Tab>('needs')
   const [open, setOpen] = useState(false)
@@ -45,7 +48,10 @@ export default function TasksPage() {
 
   return (
     <div>
-      <PageHeader title="Tasks" action={<IconButton label="New task" onClick={() => setOpen(true)}><Plus /></IconButton>} />
+      <PageHeader title="Tasks" action={<div className="flex gap-2">
+        <IconButton label="Recently deleted" onClick={() => nav('/deleted')}><Trash2 /></IconButton>
+        <IconButton label="New task" onClick={() => setOpen(true)}><Plus /></IconButton>
+      </div>} />
       <div className="sticky top-0 z-20 -mx-5 bg-canvas/80 px-5 py-2 backdrop-blur-xl">
         <Segmented value={tab} onChange={setTab} options={[
           { value: 'needs', label: `Open${lists.needs.length ? ` ${lists.needs.length}` : ''}` },
@@ -84,10 +90,16 @@ export default function TasksPage() {
         [...groups.entries()].map(([day, items]) => (
           <div key={day}>
             <h3 className="mb-2.5 mt-6 px-1 text-sm font-medium text-muted">{day}</h3>
-            <div className="space-y-2.5">{items.map((t) => <TaskCard key={t.id} task={t} request={reqByTask.get(t.id)} />)}</div>
+            <div className="space-y-2.5">{items.map((t) => t.status === 'cancelled' && (isAdmin || t.created_by_member_id === me?.id || t.assignee_member_id === me?.id) ? (
+              <div key={t.id} className="flex items-center gap-2">
+                <div className="min-w-0 flex-1"><TaskCard task={t} /></div>
+                <IconButton label={`Delete ${t.title}`} onClick={() => del.task(t)}><Trash2 /></IconButton>
+              </div>
+            ) : <TaskCard key={t.id} task={t} request={reqByTask.get(t.id)} />)}</div>
           </div>
         ))
       )}
+      {tab === 'done' && <button onClick={() => nav('/deleted')} className="mx-auto mt-6 flex items-center gap-1.5 text-sm text-muted"><Trash2 className="h-4 w-4" />Recently deleted</button>}
       <TaskFormSheet open={open} onClose={() => setOpen(false)} />
     </div>
   )

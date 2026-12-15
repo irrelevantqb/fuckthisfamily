@@ -33,27 +33,72 @@ export function useOpenChat() {
   }
 }
 
-function shortTime(iso: string, tz: string) {
+/** Up to three family photos, overlapping, for the family chat. */
+export function FamilyStack({ size = 48 }: { size?: number }) {
+  const { members, me } = useHH()
+  const people = [...members.filter((m) => m.user_id && m.id !== me?.id), ...members.filter((m) => m.id === me?.id)].slice(0, 3)
+  if (people.length < 2) return <span className="flex shrink-0 items-center justify-center rounded-full bg-accent text-accent-fg" style={{ width: size, height: size }}><Users className="h-5 w-5" /></span>
+  const small = Math.round(size * 0.62)
+  return (
+    <span className="relative block shrink-0" style={{ width: size, height: size }} aria-hidden>
+      {people.map((m, i) => (
+        <span key={m.id} className="absolute flex rounded-full ring-2 ring-surface"
+          style={people.length === 2
+            ? { left: i ? size - small : 0, top: i ? size - small : 0 }
+            : { left: [0, size - small, (size - small) / 2][i], top: [size * 0.04, size * 0.04, size - small][i] }}>
+          <Avatar member={m} size={small} />
+        </span>
+      ))}
+    </span>
+  )
+}
+
+export function shortTime(iso: string, tz: string) {
   const d = inTz(iso, tz)
   if (isToday(d)) return format(d, 'h:mm a')
   if (isYesterday(d)) return 'Yesterday'
   return format(d, 'MMM d')
 }
 
+/** One chat in a list: photo, name, last message, time and unread count (or a red dot). */
+export function ChatRow({ c, dot }: { c: ChatOverview; dot?: boolean }) {
+  const { tz, me, memberById, household } = useHH()
+  const name = c.kind === 'family' ? household.name || 'Family' : memberById(c.other_member_id)?.display_name ?? 'Chat'
+  let preview: string
+  if (!c.last_message_at) preview = c.kind === 'family' ? 'Say hi to everyone' : 'No messages yet'
+  else {
+    const who = c.last_author_member_id === me?.id ? 'You' : c.kind === 'family' ? memberById(c.last_author_member_id)?.display_name.split(' ')[0] : null
+    const text = c.last_body || (c.last_has_photo ? '📷 Photo' : '')
+    preview = who ? `${who}: ${text}` : text
+  }
+  const size = dot ? 40 : 48
+  return (
+    <Link to={`/chat/${c.thread_id}`} className={clsx('flex items-center gap-3 px-4 py-3 active:bg-soft', dot ? 'min-h-16' : 'min-h-[72px]')}>
+      <span className="relative block shrink-0">
+        {c.kind === 'family' ? <FamilyStack size={size} /> : <Avatar member={memberById(c.other_member_id)} size={size} />}
+        {dot && c.unread > 0 && <span aria-label="Unread" className="absolute -right-0.5 -top-0.5 h-3.5 w-3.5 rounded-full bg-danger ring-2 ring-surface" />}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="flex items-baseline justify-between gap-2">
+          <span className={clsx('truncate', c.unread ? 'font-semibold' : 'font-medium')}>{name}</span>
+          {c.last_message_at && <span className={clsx('shrink-0 text-xs', c.unread ? 'font-semibold text-danger' : 'text-muted')}>{shortTime(c.last_message_at, tz)}</span>}
+        </span>
+        <span className="flex items-center justify-between gap-2">
+          <span className={clsx('truncate text-sm', c.unread ? 'text-ink' : 'text-muted')}>{preview}</span>
+          {!dot && c.unread > 0 && <span className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-danger px-1.5 text-[11px] font-bold text-white">{c.unread}</span>}
+        </span>
+      </span>
+    </Link>
+  )
+}
+
 export default function ChatListPage() {
-  const { hid, tz, me, members, memberById, household } = useHH()
+  const { hid, me, members } = useHH()
   const chats = useChats(hid)
   const openChat = useOpenChat()
   const [picking, setPicking] = useState(false)
   const others = members.filter((m) => m.user_id && m.id !== me?.id)
 
-  const name = (c: ChatOverview) => c.kind === 'family' ? household.name || 'Family' : memberById(c.other_member_id)?.display_name ?? 'Chat'
-  const preview = (c: ChatOverview) => {
-    if (!c.last_message_at) return c.kind === 'family' ? 'Say hi to everyone' : 'No messages yet'
-    const who = c.last_author_member_id === me?.id ? 'You' : c.kind === 'family' ? memberById(c.last_author_member_id)?.display_name.split(' ')[0] : null
-    const text = c.last_body || (c.last_has_photo ? '📷 Photo' : '')
-    return who ? `${who}: ${text}` : text
-  }
 
   return (
     <div>
@@ -63,21 +108,7 @@ export default function ChatListPage() {
       ) : (
         <List>
           {(chats.data ?? []).map((c) => (
-            <Link key={c.thread_id} to={`/chat/${c.thread_id}`} className="flex min-h-[72px] items-center gap-3 px-4 py-3 active:bg-soft">
-              {c.kind === 'family'
-                ? <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-accent text-accent-fg"><Users className="h-5 w-5" /></span>
-                : <Avatar member={memberById(c.other_member_id)} size={48} />}
-              <span className="min-w-0 flex-1">
-                <span className="flex items-baseline justify-between gap-2">
-                  <span className={clsx('truncate', c.unread ? 'font-semibold' : 'font-medium')}>{name(c)}</span>
-                  {c.last_message_at && <span className="shrink-0 text-xs text-muted">{shortTime(c.last_message_at, tz)}</span>}
-                </span>
-                <span className="flex items-center justify-between gap-2">
-                  <span className={clsx('truncate text-sm', c.unread ? 'text-ink' : 'text-muted')}>{preview(c)}</span>
-                  {c.unread > 0 && <span className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-danger px-1.5 text-[11px] font-bold text-white">{c.unread}</span>}
-                </span>
-              </span>
-            </Link>
+            <ChatRow key={c.thread_id} c={c} />
           ))}
         </List>
       )}
@@ -160,7 +191,7 @@ export function ChatThreadPage() {
       <div className="safe-top sticky top-0 z-30 -mx-5 flex items-center gap-3 bg-canvas/80 px-5 pb-3 pt-3 backdrop-blur-xl">
         <IconButton label="Back" onClick={() => nav('/chat')}><ChevronLeft /></IconButton>
         {thread.kind === 'family'
-          ? <span className="flex h-10 w-10 items-center justify-center rounded-full bg-accent text-accent-fg"><Users className="h-5 w-5" /></span>
+          ? <FamilyStack size={40} />
           : <Avatar member={other} size={40} />}
         <div className="min-w-0">
           <div className="truncate text-[17px] font-semibold">{title}</div>
@@ -176,13 +207,14 @@ export function ChatThreadPage() {
             const prev = msgs[i - 1]
             const mine = m.author_member_id === me?.id
             const newDay = !prev || !isSameDay(inTz(prev.created_at, tz), inTz(m.created_at, tz))
-            const showAuthor = !mine && thread.kind === 'family' && (newDay || prev?.author_member_id !== m.author_member_id)
+            const groupStart = !mine && (newDay || prev?.author_member_id !== m.author_member_id)
+            const showAuthor = groupStart && thread.kind === 'family'
             const author = memberById(m.author_member_id)
             return (
               <div key={m.id}>
                 {newDay && <p className="py-3 text-center text-xs font-medium text-muted">{dayLabel(m.created_at, tz)}</p>}
-                <div className={clsx('flex items-end gap-2', mine ? 'justify-end' : 'justify-start', showAuthor && 'mt-2')}>
-                  {!mine && thread.kind === 'family' && (showAuthor ? <Avatar member={author} size={28} /> : <span className="w-7 shrink-0" />)}
+                <div className={clsx('flex gap-2', showAuthor ? 'items-start' : 'items-end', mine ? 'justify-end' : 'justify-start', groupStart && 'mt-2')}>
+                  {!mine && (groupStart ? <span className={clsx(showAuthor && 'mt-5')}><Avatar member={author} size={28} /></span> : <span className="w-7 shrink-0" />)}
                   <div className={clsx('max-w-[78%]', mine && 'flex flex-col items-end')}>
                     {showAuthor && <p className="mb-0.5 ml-3 text-xs text-muted">{author?.display_name ?? 'Someone'}</p>}
                     <button type="button" onClick={() => { if (m.photo_path) setViewing(m.photo_path); if (mine && !m.deleted_at) setSelected(selected === m.id ? null : m.id) }}

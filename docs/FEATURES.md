@@ -78,3 +78,17 @@
 - One **family chat** (everyone with a login, kids included once they have one) plus **1-on-1 chats** (Settings → Family → message icon, or Chat → new message).
 - Text and photos, live updates, unread badge on Home, push notifications (turn off in Settings → Notifications → Chat messages).
 - Only the people in a chat can read it or its photos. You can delete your own messages. No AI.
+
+## Delete and Recently deleted
+- Delete a task (••• → Delete task) or a whole routine (routine page ••• → Delete routine). On a routine day you choose "Just this day" or "The whole routine".
+- Deleted items go to **Recently deleted** (Tasks header trash icon, the Done tab, or Settings) for 30 days, then they're gone for good. The toast after deleting has **Undo**.
+- Deleting withdraws open asks and stops reminders; restoring brings the task back (open again if it had no one yet). A deleted routine day isn't re-created.
+- The creator, the person doing it, or an admin can delete. Cancelled tasks in Done have a delete shortcut. Stopped routines can be deleted too.
+
+## Asking for help
+- "Ask someone" (open tasks, the new-task form) and "Need help?" (your own tasks and routine days) both offer **Everyone**, **Whoever's free** (people with nothing on their calendar or schedule then), or one person. The first to say yes takes it; the other asks are withdrawn.
+- On someone else's task, **Offer to help** opens a 1-on-1 chat with them.
+
+## Smaller fixes
+- Chat shows profile photos in 1-on-1 chats too; the family chat uses stacked family photos. Home has a **Chat** section with a red dot for unread messages.
+- Delete your own task comments. Admins can remove a pet. Notifications has **Clear all** (chats aren't affected).

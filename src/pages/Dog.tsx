@@ -12,6 +12,7 @@ import { CareIcon, POTTY_OPTIONS, PottyButtons, useLogCare } from '../components
 import { useDogLogs, usePetStatus } from '../lib/queries'
 import { supabase } from '../lib/supabase'
 import { errorMessage, must, showError } from '../lib/errors'
+import { removeAvatarFile } from '../lib/photos'
 import { countdown } from '../lib/potty'
 import { fmtDay, fmtTime, inTz, localToIso, nowIn, relative, todayStr } from '../lib/time'
 import type { CareType, Pet } from '../lib/types'
@@ -219,7 +220,7 @@ function CustomSheet({ open, onClose, pet }: { open: boolean; onClose: () => voi
 }
 
 export function PetSheet({ open, onClose, pet }: { open: boolean; onClose: () => void; pet?: Pet | null }) {
-  const { hid } = useHH()
+  const { hid, isAdmin } = useHH()
   const qc = useQueryClient()
   const [f, setF] = useState({ name: pet?.name ?? '', breed: pet?.breed ?? '', birthday: pet?.birthday ?? '', feeding_notes: pet?.feeding_notes ?? '', medication_notes: pet?.medication_notes ?? '', vet_info: pet?.vet_info ?? '', notes: pet?.notes ?? '' })
   const [busy, setBusy] = useState(false)
@@ -230,6 +231,16 @@ export function PetSheet({ open, onClose, pet }: { open: boolean; onClose: () =>
       if (pet) must(await supabase.from('pets').update(row).eq('id', pet.id).select())
       else must(await supabase.from('pets').insert({ ...row, household_id: hid }).select())
       qc.invalidateQueries({ queryKey: ['pets'] }); toast.success(pet ? 'Saved' : `${row.name} added`); onClose()
+    } catch (e) { toast.error(errorMessage(e)) } finally { setBusy(false) }
+  }
+  async function remove() {
+    if (!pet || !confirm(`Remove ${pet.name}? Their potty log and reminders are deleted too. This can’t be undone.`)) return
+    setBusy(true)
+    try {
+      must(await supabase.from('pets').delete().eq('id', pet.id).select())
+      await removeAvatarFile(pet.photo_url).catch(() => {})
+      ;['pets', 'pet-status', 'potty', 'tasks'].forEach((k) => qc.invalidateQueries({ queryKey: [k] }))
+      toast.success(`${pet.name} removed`); onClose()
     } catch (e) { toast.error(errorMessage(e)) } finally { setBusy(false) }
   }
   return (
@@ -244,6 +255,7 @@ export function PetSheet({ open, onClose, pet }: { open: boolean; onClose: () =>
       <Field label="Medicine"><input className="input" value={f.medication_notes} onChange={(e) => setF({ ...f, medication_notes: e.target.value })} /></Field>
       <Field label="Vet"><input className="input" value={f.vet_info} onChange={(e) => setF({ ...f, vet_info: e.target.value })} /></Field>
       <Field label="Notes"><textarea className="input min-h-16" value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></Field>
+      {pet && isAdmin && <button type="button" onClick={remove} disabled={busy} className="mt-2 w-full py-3 text-sm font-semibold text-danger">Remove {pet.name}</button>}
     </Sheet>
   )
 }

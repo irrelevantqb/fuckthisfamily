@@ -40,7 +40,8 @@ const LIVE_TABLES: Record<string, string[]> = {
   task_requests: ['requests', 'tasks', 'task'],
   task_series: ['series'],
   series_requests: ['series-requests', 'series'],
-  task_activity: ['activity'],
+  // a delete hides the row from others (RLS), so the activity log is what tells their lists to refresh
+  task_activity: ['activity', 'tasks', 'deleted'],
   task_comments: ['comments'],
   attachments: ['attachments'],
   dog_care_logs: ['dog-logs', 'pet-status'],

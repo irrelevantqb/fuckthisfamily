@@ -1,12 +1,14 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import clsx from 'clsx'
-import { Check, CheckCircle2, ChevronLeft, Clock, FileText, HelpCircle, MapPin, MoreHorizontal, Paperclip, Pencil, Play, Repeat, Send, Trash2, Undo2, UserRound, X } from 'lucide-react'
+import { Check, CheckCircle2, ChevronLeft, Clock, FileText, HandHeart, HelpCircle, MapPin, MoreHorizontal, Paperclip, Pencil, Play, Repeat, Send, Trash2, Undo2, UserRound, X } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 import { useHH } from '../app/household'
 import { Avatar, Badge, Button, Empty, Field, IconButton, List, ListRow, SectionTitle, Sheet, Spinner, StatusBadge, Tabs } from '../components/ui'
-import { AvailabilityPanel, KIND_META, TimePickerSheet } from '../components/tasks'
+import { AskWhoPicker, KIND_META, TimePickerSheet, sendAsk, type AskWho } from '../components/tasks'
+import { useOpenChat } from './Chat'
+import { useDeleteTask } from '../components/trash'
 import { supabase } from '../lib/supabase'
 import { errorMessage, isConflict, must, showError } from '../lib/errors'
 import { useRpc, useSeries } from '../lib/queries'
@@ -23,7 +25,7 @@ const ACTION_TEXT: Record<string, string> = {
   started: 'started', unassigned: 'put it back up for grabs', asked_question: 'asked a question', suggested_time: 'suggested another time',
   request_cancelled: 'withdrew the request', help_requested: 'asked everyone for help', help_withdrawn: 'no longer needs help',
   cover_requested: 'asked for cover from', covered: 'is covering this day', cover_declined: 'can’t cover this day',
-  owner_changed: 'moved this day to', took_day: 'is doing this day instead of', overdue: 'Task became overdue', time_changed_and_accepted: 'accepted the suggested time',
+  owner_changed: 'moved this day to', deleted: 'deleted the task', restored: 'restored the task', took_day: 'is doing this day instead of', overdue: 'Task became overdue', time_changed_and_accepted: 'accepted the suggested time',
 }
 
 export default function TaskDetailPage() {
@@ -31,7 +33,7 @@ export default function TaskDetailPage() {
   const { hid, tz, me, memberById, isAdmin, pets } = useHH()
   const nav = useNavigate()
   const qc = useQueryClient()
-  const [sheet, setSheet] = useState<null | 'ask' | 'transfer' | 'edit' | 'decline' | 'question' | 'counter' | 'more' | 'help'>(null)
+  const [sheet, setSheet] = useState<null | 'ask' | 'transfer' | 'edit' | 'decline' | 'question' | 'counter' | 'more' | 'help' | 'delete'>(null)
   const [tab, setTab] = useState<'details' | 'chat' | 'history'>('details')
   const [params] = useSearchParams()
   const [showDetails, setShowDetails] = useState(params.get('details') === '1')
@@ -58,10 +60,12 @@ export default function TaskDetailPage() {
   const cover = useRpc('take_day', { success: 'Thanks — this day is yours', invalidate: [...inv, 'series'] })
   const noHelp = useRpc('cancel_help_request', { success: 'Okay — no longer asking for help', invalidate: inv })
   const { data: seriesList } = useSeries(hid)
+  const openChat = useOpenChat()
+  const del = useDeleteTask()
 
   if (taskQ.isLoading) return <Spinner />
   const t = taskQ.data
-  if (!t) return <Empty title="Task not found">It may have been deleted, or it belongs to another household.</Empty>
+  if (!t) return <Empty title="Task not found" action={<Button variant="secondary" onClick={() => nav('/deleted')}>Recently deleted</Button>}>It may have been deleted, or it belongs to another household.</Empty>
 
   const reqs = reqQ.data ?? []
   const openReqs = reqs.filter((r) => ['pending', 'question', 'countered'].includes(r.status))
@@ -73,6 +77,7 @@ export default function TaskDetailPage() {
   const active = !['completed', 'cancelled'].includes(t.status)
   const mine = t.assignee_member_id === me?.id
   const canCancel = t.created_by_member_id === me?.id || isAdmin || mine
+  const canDelete = canCancel
   const Icon = KIND_META[t.kind].icon
   const series = t.series_id ? seriesList?.find((x) => x.id === t.series_id) : undefined
   const dayOwnerId = series && t.due_at ? ownerForDay(series, Number(fmt(t.due_at, tz, 'i')) % 7) : null
@@ -88,6 +93,11 @@ export default function TaskDetailPage() {
       must(await supabase.from('task_comments').insert({ household_id: hid, task_id: id, author_member_id: me?.id, body: comment.trim() }).select())
       setComment(''); qc.invalidateQueries({ queryKey: ['comments', id] })
     } catch (e) { showError(e) }
+  }
+  async function removeComment(c: TaskComment) {
+    if (!confirm('Delete this message?')) return
+    try { must(await supabase.from('task_comments').delete().eq('id', c.id).select()); qc.invalidateQueries({ queryKey: ['comments', id] }) }
+    catch (e) { showError(e) }
   }
   async function upload(file: File) {
     if (file.size > 10 * 1024 * 1024) { toast.error('Files can be up to 10 MB.'); return }
@@ -146,6 +156,10 @@ export default function TaskDetailPage() {
     if (mine) more.push({ label: 'Give back', icon: <Undo2 />, run: () => { if (confirm('Give this task back? The family will see it needs someone.')) unassign.mutate({ p_task: id }) } })
     if (canCancel) more.push({ label: 'Cancel task', icon: <X />, danger: true, run: () => { const r = prompt('Cancel this task? Optional reason:'); if (r !== null) cancel.mutate({ p_task: id, p_reason: r || null }) } })
   }
+  if (canDelete) more.push({ label: series ? 'Delete…' : 'Delete task', icon: <Trash2 />, danger: true, run: () => {
+    if (series) setSheet('delete')
+    else if (confirm('Delete this task? You can bring it back from Recently deleted for 30 days.')) del.task(t, () => nav('/tasks'))
+  } })
 
   return (
     <div className="pb-8">
@@ -238,6 +252,18 @@ export default function TaskDetailPage() {
             <Button size="lg" variant="secondary" onClick={() => setSheet('help')}>Need help?</Button>
             <Button size="lg" onClick={() => complete.mutate({ p_task: id })} loading={complete.isPending}>Mark done</Button>
           </div>
+        ) : mine && !t.help_wanted ? (
+          <div className="grid grid-cols-2 gap-2.5">
+            <Button size="lg" variant="secondary" onClick={() => setSheet('help')}>Need help?</Button>
+            <Button size="lg" onClick={() => complete.mutate({ p_task: id })} loading={complete.isPending}>Mark done</Button>
+          </div>
+        ) : mine ? (
+          <Button size="lg" className="w-full" onClick={() => complete.mutate({ p_task: id })} loading={complete.isPending}>Mark done</Button>
+        ) : t.assignee_member_id && assignee?.user_id && me?.user_id ? (
+          <>
+            <Button size="lg" variant="secondary" className="w-full" onClick={() => openChat(assignee.id)}><HandHeart className="h-5 w-5" />Offer to help</Button>
+            <p className="mt-2 text-center text-xs text-muted">Opens a chat with {assignee.display_name}. It stays theirs.</p>
+          </>
         ) : t.assignee_member_id ? (
           <Button size="lg" className="w-full" onClick={() => complete.mutate({ p_task: id })} loading={complete.isPending}>Mark done</Button>
         ) : (
@@ -307,7 +333,8 @@ export default function TaskDetailPage() {
                 <Avatar member={who} size={26} />
                 <div className={clsx('max-w-[78%] rounded-[22px] px-4 py-2.5', own ? 'bg-accent text-accent-fg' : 'glass')}>
                   <div className="whitespace-pre-line text-[15px]">{c.body}</div>
-                  <div className="mt-0.5 text-[11px] opacity-60">{who?.display_name} · {fmtWhen(c.created_at, tz)}</div>
+                  <div className="mt-0.5 flex items-center gap-2 text-[11px] opacity-60">{who?.display_name} · {fmtWhen(c.created_at, tz)}
+                    {(own || isAdmin) && <button aria-label="Delete message" onClick={() => removeComment(c)} className="-m-1 p-1"><Trash2 className="h-3 w-3" /></button>}</div>
                 </div>
               </div>
             )
@@ -343,6 +370,13 @@ export default function TaskDetailPage() {
           ))}
         </List>
       </Sheet>
+      <Sheet open={sheet === 'delete'} onClose={() => setSheet(null)} title="Delete">
+        <p className="mb-3 px-1 text-sm text-muted">You can bring it back from Recently deleted for 30 days.</p>
+        <List>
+          <ListRow icon={<Trash2 />} chevron={false} label="Just this day" sub="The routine keeps going" onClick={() => { setSheet(null); del.task(t, () => nav('/tasks')) }} />
+          {series && <ListRow icon={<Repeat />} chevron={false} label={<span className="text-danger">The whole routine</span>} sub="Removes it and its upcoming days" onClick={() => { setSheet(null); del.series(series, () => nav('/tasks')) }} />}
+        </List>
+      </Sheet>
       <AskSheet open={sheet === 'ask' || sheet === 'transfer'} transfer={sheet === 'transfer'} task={t} end={end} onClose={() => setSheet(null)} />
       <MessageSheet open={sheet === 'decline'} title="Decline request" placeholder="Sorry, I’m stuck at work" button="Decline" onClose={() => setSheet(null)}
         onSend={async (m) => { await respond.mutateAsync({ p_request: myReq!.id, p_action: 'decline', p_message: m || null }); toast.success('Declined — they’ve been told') }} />
@@ -350,7 +384,7 @@ export default function TaskDetailPage() {
         onSend={async (m) => { await respond.mutateAsync({ p_request: myReq!.id, p_action: 'question', p_message: m }); toast.success('Question sent') }} />
       {myReq && <TimePickerSheet open={sheet === 'counter'} onClose={() => setSheet(null)} initialIso={t.due_at} title="Suggest a different time"
         onPick={async (iso, m) => { await respond.mutateAsync({ p_request: myReq.id, p_action: 'counter', p_message: m || null, p_suggested_due_at: iso }); toast.success('Suggestion sent') }} />}
-      {active && <NeedHelpSheet open={sheet === 'help'} onClose={() => setSheet(null)} task={t} series={series} />}
+      {active && <NeedHelpSheet key={t.id} open={sheet === 'help'} onClose={() => setSheet(null)} task={t} series={series} />}
       {active && <EditSheet open={sheet === 'edit'} task={t} onClose={() => setSheet(null)} />}
     </div>
   )
@@ -358,7 +392,7 @@ export default function TaskDetailPage() {
 
 function AskSheet({ open, onClose, task, end, transfer }: { open: boolean; onClose: () => void; task: Task; end: string | null; transfer: boolean }) {
   const { me } = useHH()
-  const [member, setMember] = useState<string | null>(null)
+  const [member, setMember] = useState<AskWho>(null)
   const [msg, setMsg] = useState('')
   const [busy, setBusy] = useState(false)
   const qc = useQueryClient()
@@ -366,16 +400,20 @@ function AskSheet({ open, onClose, task, end, transfer }: { open: boolean; onClo
     if (!member) return
     setBusy(true)
     try {
-      must(await supabase.rpc(transfer ? 'transfer_task' : 'request_task', { p_task: task.id, p_member: member, p_message: msg || null }))
+      const n = transfer
+        ? (must(await supabase.rpc('transfer_task', { p_task: task.id, p_member: member, p_message: msg || null })), 1)
+        : await sendAsk(task.id, member, msg || null)
       ;['tasks', 'task', 'requests', 'activity'].forEach((k) => qc.invalidateQueries({ queryKey: [k] }))
-      toast.success(transfer ? 'Handover requested — you stay responsible until they accept' : 'Request sent')
+      toast.success(transfer ? 'Handover requested — you stay responsible until they accept'
+        : member === 'everyone' || member === 'available' ? `Asked ${n} ${n === 1 ? 'person' : 'people'} — first yes takes it` : 'Request sent')
       setMember(null); setMsg(''); onClose()
     } catch (e) { toast.error(errorMessage(e)) } finally { setBusy(false) }
   }
   return (
-    <Sheet open={open} onClose={onClose} title={transfer ? 'Hand over to…' : 'Ask someone'} footer={<Button className="w-full" onClick={send} loading={busy} disabled={!member}>Send request</Button>}>
-      <AvailabilityPanel from={task.due_at} to={end} excludeTask={task.id} meId={me?.id} selected={member}
-        onSelect={(id) => id !== me?.id && id !== task.assignee_member_id && setMember(id)} />
+    <Sheet open={open} onClose={onClose} title={transfer ? 'Hand over to…' : 'Ask someone'} footer={<Button className="w-full" onClick={send} loading={busy} disabled={!member}>
+      {member === 'everyone' ? 'Ask everyone' : member === 'available' ? 'Ask whoever’s free' : 'Send request'}</Button>}>
+      <AskWhoPicker from={task.due_at} to={end} excludeTask={task.id} value={member} onChange={setMember}
+        groups={!transfer} exclude={[task.assignee_member_id, me?.id]} />
       <Field label="Message (optional)"><input className="input" value={msg} onChange={(e) => setMsg(e.target.value)} /></Field>
     </Sheet>
   )

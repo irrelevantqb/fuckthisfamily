@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Bell, Briefcase, CalendarClock, Check, ChevronRight, Copy, Home, Link2, LogOut, MessageCircle, Moon, Shield, Smartphone, UserPlus, UserRound, Users } from 'lucide-react'
+import { Bell, Briefcase, CalendarClock, Check, ChevronRight, Copy, Home, Link2, LogOut, MessageCircle, Moon, Shield, Smartphone, Trash2, UserPlus, UserRound, Users } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link, Route, Routes, useNavigate } from 'react-router'
 import { toast } from 'sonner'
@@ -49,6 +49,7 @@ function Menu() {
         <ListRow to="/schedule" icon={<Briefcase />} label="My schedule" sub="Work, school — your weekly hours" />
         <ListRow to="/settings/family" icon={<Users />} label="Family" sub="Members, kids, invites, pets" />
         <ListRow to="/settings/household" icon={<Home />} label="Household" sub={isAdmin ? 'Time zone, potty timer, reminders' : 'View household settings'} />
+        <ListRow to="/deleted" icon={<Trash2 />} label="Recently deleted" sub="Bring back deleted tasks and routines" />
       </List>
       <SectionTitle>App</SectionTitle>
       <List>

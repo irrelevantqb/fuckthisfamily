@@ -8,9 +8,9 @@ import { Avatar, Badge, Button, Empty, IconButton, List, SectionTitle, Sheet } f
 import { TaskCard } from '../components/tasks'
 import { PottyButtons } from '../components/dog'
 import { AskPopup } from '../components/requests'
-import { useChatUnread } from './Chat'
+import { ChatRow, useChatUnread } from './Chat'
 import { nextShift, shiftTimes } from '../lib/schedule'
-import { useBusy, useEvents, useNotifications, useSchedules, useOpenRequests, usePetStatus, useSeries, useSeriesRequests, useTasks } from '../lib/queries'
+import { useBusy, useChats, useEvents, useNotifications, useSchedules, useOpenRequests, usePetStatus, useSeries, useSeriesRequests, useTasks } from '../lib/queries'
 import { collapseSeries } from '../lib/recurrence'
 import { routineLabel } from '../components/routines'
 import { Repeat } from 'lucide-react'
@@ -40,6 +40,7 @@ export default function HomePage() {
 
   const unread = notes.filter((n) => !n.read_at).length
   const chatUnread = useChatUnread()
+  const chats = useChats(hid)
   const sched = useSchedules(hid).data
   const shift = me && sched ? nextShift(sched.schedules, sched.exceptions, me.id, tz, now) : null
   const myRequests = requests.filter((r) => r.requested_member_id === me?.id)
@@ -177,6 +178,13 @@ export default function HomePage() {
             return i.link ? <Link key={i.id} to={i.link} className="block active:bg-soft">{row}</Link> : <div key={i.id}>{row}</div>
           })}
         </List>
+      )}
+
+      <SectionTitle action={<Link to="/chat" className="inline-flex items-center gap-1.5">{chatUnread > 0 && <span className="h-2 w-2 rounded-full bg-danger" />}See all</Link>}>Chat</SectionTitle>
+      {(chats.data ?? []).length === 0 ? (
+        <div className="card"><Empty title="No chats yet">Invite family from Settings → Family to chat here.</Empty></div>
+      ) : (
+        <List>{(chats.data ?? []).slice(0, 3).map((c) => <ChatRow key={c.thread_id} c={c} dot />)}</List>
       )}
 
       {pet && (

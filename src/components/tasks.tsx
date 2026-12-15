@@ -61,15 +61,16 @@ const STATE_LABEL: Record<Suggestion['state'], [string, 'green' | 'amber' | 'red
 }
 
 /** Availability panel: never assigns, only informs the choice. */
-export function AvailabilityPanel({ from, to, excludeTask, selected, onSelect, meId }: {
+export function AvailabilityPanel({ from, to, excludeTask, selected, onSelect, meId, hide = [] }: {
   from: string | null; to: string | null; excludeTask?: string; selected?: string | null; onSelect?: (id: string) => void; meId?: string
+  hide?: (string | null | undefined)[]
 }) {
   const { hid } = useHH()
   const { data, isLoading, error } = useSuggestions(hid, from, to, excludeTask)
   if (!from) return <p className="muted text-sm">Pick a date and time to see who’s free.</p>
   if (isLoading) return <p className="muted text-sm">Checking everyone’s schedules…</p>
   if (error) return <p className="text-sm text-red-600">{errorMessage(error)}</p>
-  const list = data ?? []
+  const list = (data ?? []).filter((s) => !hide.includes(s.member_id))
   const best = list.find((s) => s.state === 'available' && !s.overloaded && s.has_account && s.member_id !== meId)
   return (
     <div className="space-y-2">
@@ -101,6 +102,51 @@ export function AvailabilityPanel({ from, to, excludeTask, selected, onSelect, m
       <p className="muted text-xs">Free time on the calendar doesn’t mean someone agreed — they’ll get a request to accept or decline.</p>
     </div>
   )
+}
+
+/** Who to ask: 'everyone', 'available' (whoever's free), or one member id. */
+export type AskWho = 'everyone' | 'available' | string | null
+
+/** "Everyone" · "Whoever's free (n)" chips, then the availability list for picking one person. */
+export function AskWhoPicker({ from, to, excludeTask, value, onChange, exclude = [], groups = true }: {
+  from: string | null; to: string | null; excludeTask?: string; value: AskWho; onChange: (v: AskWho) => void
+  exclude?: (string | null | undefined)[]; groups?: boolean
+}) {
+  const { hid, me, members } = useHH()
+  const { data } = useSuggestions(hid, from, to, excludeTask)
+  const skip = [me?.id, ...exclude]
+  const others = members.filter((m) => m.user_id && !skip.includes(m.id)).length
+  const free = (data ?? []).filter((s) => s.state === 'available' && s.has_account && !skip.includes(s.member_id)).length
+  const chip = (active: boolean) => clsx('flex min-h-14 flex-col items-start justify-center rounded-2xl px-4 py-2 text-left ring-1', active ? 'bg-accent text-accent-fg ring-accent' : 'bg-surface ring-line')
+  return (
+    <div>
+      {groups && others > 0 && (
+        <div className="mb-3 grid grid-cols-2 gap-2">
+          <button type="button" className={chip(value === 'everyone')} onClick={() => onChange('everyone')}>
+            <span className="text-sm font-semibold">Everyone</span>
+            <span className="text-xs opacity-70">{others} {others === 1 ? 'person' : 'people'} · first yes wins</span>
+          </button>
+          <button type="button" className={chip(value === 'available')} disabled={!!from && free === 0} onClick={() => onChange('available')}>
+            <span className="text-sm font-semibold">Whoever’s free</span>
+            <span className="text-xs opacity-70">{!from ? 'pick a time first' : free === 0 ? 'nobody is free then' : `${free} free then`}</span>
+          </button>
+        </div>
+      )}
+      {groups && others > 0 && <div className="mb-2 px-1 text-sm font-semibold text-muted">Or ask one person</div>}
+      <AvailabilityPanel from={from} to={to} excludeTask={excludeTask} meId={me?.id} hide={skip}
+        selected={value && value !== 'everyone' && value !== 'available' ? value : null}
+        onSelect={(id) => !skip.includes(id) && onChange(id)} />
+    </div>
+  )
+}
+
+/** Send the ask chosen in AskWhoPicker for an existing task. */
+export async function sendAsk(taskId: string, who: AskWho, message: string | null) {
+  if (who === 'everyone' || who === 'available') {
+    return must(await supabase.rpc('request_task_many', { p_task: taskId, p_scope: who, p_message: message })) as number
+  }
+  must(await supabase.rpc('request_task', { p_task: taskId, p_member: who, p_message: message }))
+  return 1
 }
 
 interface Draft {
@@ -139,6 +185,9 @@ export function TaskFormSheet({ open, onClose, initial }: { open: boolean; onClo
 
   async function save() {
     if (d.mode === 'request' && !d.member) { toast.error('Choose who to ask, or make it an open task.'); return }
+    // "Everyone" / "Whoever's free" only for one-off tasks; routines ask one person to own them
+    const group = d.repeat === 'none' && d.mode === 'request' && (d.member === 'everyone' || d.member === 'available')
+    if (d.repeat !== 'none' && (d.member === 'everyone' || d.member === 'available')) { toast.error('Choose one person to be responsible.'); return }
     setBusy(true)
     try {
       const checklist = d.checklist.split('\n').map((t) => t.trim()).filter(Boolean).map((text) => ({ text, done: false }))
@@ -156,8 +205,9 @@ export function TaskFormSheet({ open, onClose, initial }: { open: boolean; onClo
         p_related_member: d.related.startsWith('m:') ? d.related.slice(2) : null,
         p_related_pet: d.related.startsWith('p:') ? d.related.slice(2) : null,
         p_priority: d.priority, p_notes: d.notes || null, p_checklist: checklist, p_reminder_minutes: d.reminders,
-        p_recurrence: recurrence, p_mode: d.mode, p_member: d.mode === 'request' ? d.member : null, p_message: d.message || null,
+        p_recurrence: recurrence, p_mode: group ? 'open' : d.mode, p_member: d.mode === 'request' && !group ? d.member : null, p_message: d.message || null,
       })) as string
+      if (group) await sendAsk(id, d.member, d.message || null)
       qc.invalidateQueries({ queryKey: ['tasks'] })
       qc.invalidateQueries({ queryKey: ['series'] })
       if (recurrence) {
@@ -167,7 +217,7 @@ export function TaskFormSheet({ open, onClose, initial }: { open: boolean; onClo
         nav(t.series_id ? `/routines/${t.series_id}` : `/tasks/${id}`)
         return
       }
-      toast.success(d.mode === 'request' ? 'Request sent' : d.mode === 'self' ? 'Task added — it’s yours' : 'Open task created — the family was notified')
+      toast.success(group ? (d.member === 'available' ? 'Asked whoever’s free — first yes takes it' : 'Asked everyone — first yes takes it') : d.mode === 'request' ? 'Request sent' : d.mode === 'self' ? 'Task added — it’s yours' : 'Open task created — the family was notified')
       onClose()
       nav(`/tasks/${id}`)
     } catch (e) { toast.error(errorMessage(e)) } finally { setBusy(false) }
@@ -227,8 +277,8 @@ export function TaskFormSheet({ open, onClose, initial }: { open: boolean; onClo
             className={clsx('min-h-12 rounded-2xl px-2 text-sm font-semibold ring-1', d.mode === m ? 'bg-accent text-accent-fg ring-accent' : 'bg-surface ring-line')}>{l}</button>
         ))}
       </div>
-      <AvailabilityPanel from={from} to={to} meId={me?.id} selected={d.mode === 'request' ? d.member : null}
-        onSelect={(id) => { if (id === me?.id) { set('mode', 'self') } else { setD((x) => ({ ...x, mode: 'request', member: id })) } }} />
+      <AskWhoPicker from={from} to={to} value={d.mode === 'request' ? d.member : null}
+        onChange={(id) => setD((x) => ({ ...x, mode: 'request', member: id }))} />
       {d.mode === 'request' && (
         <Field label="Message (optional)"><input className="input" placeholder="Can you grab her today?" value={d.message} onChange={(e) => set('message', e.target.value)} /></Field>
       )}

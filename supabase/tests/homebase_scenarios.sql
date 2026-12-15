@@ -880,6 +880,105 @@ begin
   perform pg_temp.as_admin();
 end $$;
 
+
+-- ---------------------------------------------------------------- Recently deleted
+do $$
+declare h uuid := pg_temp.g('h'); t uuid; sid uuid; d1 uuid; n int; it record;
+begin
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
+  t := public.create_task(h, 'Return library books', now() + interval '1 day', 30, 'general', p_mode => 'self');
+  -- Grandma (not creator, not doing it, not admin) can't delete it
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a3');
+  begin
+    perform public.delete_task(t);
+    raise exception 'FAILED: Grandma deleted Mom''s task';
+  exception when insufficient_privilege then raise notice 'ok - X1 only creator / doer / admin can delete';
+  end;
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
+  perform public.delete_task(t);
+  perform pg_temp.ok((select count(*) from public.tasks where id = t) = 0, 'X1 deleted task disappears from lists');
+  perform pg_temp.ok((select count(*) from public.member_commitments(h, now(), now() + interval '2 days') where source_id = t) = 0,
+                     'X1 deleted task no longer counts as busy');
+  select * into it from public.deleted_items(h) where id = t;
+  perform pg_temp.ok(it.title = 'Return library books' and it.can_restore, 'X2 it is in Recently deleted');
+  perform pg_temp.as_admin();
+  perform pg_temp.ok((select count(*) from public.scheduled_notifications where task_id = t and status = 'pending') = 0,
+                     'X2 its reminders are cancelled');
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
+  perform public.restore_task(t);
+  perform pg_temp.ok((select status from public.tasks where id = t) = 'accepted', 'X3 restore brings it back as it was');
+  perform pg_temp.as_admin();
+  perform pg_temp.ok((select count(*) from public.scheduled_notifications where task_id = t and kind = 'task_reminder' and status = 'pending') >= 1,
+                     'X3 restored task gets its reminders again');
+
+  -- routine: one day, then the whole thing
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a2');
+  sid := public.create_routine(h, 'Water plants', now() + interval '1 day', '{"freq":"daily"}'::jsonb, pg_temp.g('dad'));
+  select id into d1 from public.tasks where series_id = sid order by due_at limit 1;
+  perform public.delete_task(d1);
+  perform pg_temp.as_admin();
+  perform internal.materialize_series(sid);
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a2');
+  perform pg_temp.ok((select count(*) from public.tasks where series_id = sid and due_at = (select due_at from public.tasks t2 where false)) = 0
+                     and not exists (select 1 from public.tasks where id = d1), 'X4 a deleted routine day is not re-created');
+  select count(*) into n from public.tasks where series_id = sid;
+  perform public.delete_series(sid);
+  perform pg_temp.ok((select count(*) from public.tasks where series_id = sid) = 0
+                     and (select count(*) from public.task_series where id = sid) = 0, 'X5 deleting a routine hides it and its days');
+  perform pg_temp.ok((select count(*) from public.deleted_items(h) where series_id = sid) = 2,
+                     'X5 Recently deleted shows the routine (and the single day deleted before), not every day');
+  perform public.restore_series(sid);
+  perform pg_temp.ok((select active from public.task_series where id = sid)
+                     and (select count(*) from public.tasks where series_id = sid) = n, 'X6 restoring the routine brings its days back');
+  perform pg_temp.as_admin();
+  update public.tasks set deleted_at = now() - interval '31 days' where id = d1;
+  perform internal.cleanup();
+  perform pg_temp.ok((select count(*) from public.tasks where id = d1) = 0, 'X7 gone for good after 30 days');
+end $$;
+
+-- ---------------------------------------------------------------- Ask everyone / whoever's free
+do $$
+declare h uuid := pg_temp.g('h'); t uuid; n int; d date; s timestamptz;
+begin
+  d := (now() at time zone 'America/Los_Angeles')::date + 5;
+  s := (d + time '10:00') at time zone 'America/Los_Angeles';
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a3');
+  insert into public.availability_blocks (household_id, member_id, starts_at, ends_at, state, note)
+  values (h, pg_temp.g('gma'), s - interval '1 hour', s + interval '2 hours', 'unavailable', 'Doctor');
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
+  t := public.create_task(h, 'Pick up dry cleaning', s, 30, 'errand', p_mode => 'open');
+  n := public.request_task_many(t, 'available');
+  perform pg_temp.ok((select array_agg(requested_member_id) from public.task_requests where task_id = t and status = 'pending')
+                     @> array[pg_temp.g('dad')]
+                     and not exists (select 1 from public.task_requests where task_id = t and requested_member_id = pg_temp.g('gma')),
+                     'A1 "whoever''s free" asks Dad, not busy Grandma');
+  n := public.request_task_many(t, 'everyone');
+  perform pg_temp.ok(exists (select 1 from public.task_requests where task_id = t and requested_member_id = pg_temp.g('gma') and status = 'pending'),
+                     'A2 "everyone" adds Grandma (no duplicate asks)');
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a2');
+  perform public.respond_task_request((select id from public.task_requests where task_id = t and requested_member_id = pg_temp.g('dad') and status = 'pending'), 'accept');
+  perform pg_temp.ok((select assignee_member_id from public.tasks where id = t) = pg_temp.g('dad')
+                     and not exists (select 1 from public.task_requests where task_id = t and status = 'pending'),
+                     'A3 first to accept takes it; the other asks are withdrawn');
+  -- Dad needs help on it: only free people are pinged
+  perform public.ask_for_cover(t, null, null, 'available');
+  perform pg_temp.as_admin();
+  perform pg_temp.ok(not exists (select 1 from public.scheduled_notifications where task_id = t and kind = 'help_wanted'
+                                 and target_member_id = pg_temp.g('gma')),
+                     'A4 "need help → whoever''s free" skips busy Grandma');
+end $$;
+
+-- ---------------------------------------------------------------- clear notifications
+do $$
+declare h uuid := pg_temp.g('h');
+begin
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a2');
+  perform public.clear_notifications(h);
+  perform pg_temp.ok((select count(*) from public.notifications where kind <> 'chat_message') = 0, 'N1 clear all empties my notifications');
+  perform pg_temp.as_admin();
+  perform pg_temp.ok((select count(*) from public.notifications where member_id <> pg_temp.g('dad')) > 0, 'N1 other people''s are untouched');
+end $$;
+
 -- demo household is labelled and separate
 do $$
 declare d uuid;

@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import clsx from 'clsx'
-import { ChevronLeft, MapPin, MoreHorizontal, Pencil, StopCircle, UserRound } from 'lucide-react'
+import { ChevronLeft, MapPin, MoreHorizontal, Pencil, StopCircle, Trash2, UserRound } from 'lucide-react'
 import { useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
@@ -9,6 +9,7 @@ import { Avatar, Button, Chip, Empty, Field, IconButton, List, ListRow, SectionT
 import { KIND_META } from '../components/tasks'
 import { daysLabel, HandoverSheet, ownerForDay, routineLabel, scheduleDays, SERIES_KEYS, TakeDaysSheet, whoLabel } from '../components/routines'
 import { AskCard, firstDay } from '../components/requests'
+import { useDeleteTask } from '../components/trash'
 import { supabase } from '../lib/supabase'
 import { errorMessage, isConflict, must } from '../lib/errors'
 import { useRpc, useSeriesRequests } from '../lib/queries'
@@ -39,17 +40,19 @@ export default function RoutinePage() {
   const withdraw = useRpc('cancel_series_request', { invalidate: SERIES_KEYS, success: 'Request withdrawn' })
   const takeDay = useRpc('take_day', { invalidate: SERIES_KEYS, success: 'That day is yours — they’ve been told' })
   const release = useRpc('release_weekdays', { invalidate: SERIES_KEYS, success: 'Given back — they’ve been told' })
+  const del = useDeleteTask()
   const end = useRpc('end_series', { invalidate: SERIES_KEYS, success: 'Stopped repeating — upcoming days were removed' })
 
   if (sQ.isLoading) return <Spinner />
   const s = sQ.data
-  if (!s) return <Empty title="Routine not found">It may have been removed, or it belongs to another household.</Empty>
+  if (!s) return <Empty title="Routine not found" action={<Button variant="secondary" onClick={() => nav('/deleted')}>Recently deleted</Button>}>It may have been deleted, or it belongs to another household.</Empty>
 
   const reqs = (allReqs ?? []).filter((r) => r.series_id === s.id)
   const myReq = reqs.find((r) => r.requested_member_id === me?.id)
   const owner = memberById(s.owner_member_id)
   const ownerIsMe = s.owner_member_id === me?.id
-  const canManage = s.active && (ownerIsMe || s.created_by_member_id === me?.id || isAdmin)
+  const canDelete = ownerIsMe || s.created_by_member_id === me?.id || isAdmin
+  const canManage = s.active && canDelete
   const Icon = KIND_META[s.kind].icon
   const pet = pets.find((p) => p.id === s.related_pet_id)
   const related = memberById(s.related_member_id)
@@ -86,7 +89,7 @@ export default function RoutinePage() {
     <div className="pb-8">
       <div className="flex items-center justify-between pb-2 pt-3">
         <IconButton label="Back" onClick={() => nav(-1)}><ChevronLeft /></IconButton>
-        {canManage && <IconButton label="More actions" onClick={() => setSheet('more')}><MoreHorizontal /></IconButton>}
+        {canDelete && <IconButton label="More actions" onClick={() => setSheet('more')}><MoreHorizontal /></IconButton>}
       </div>
 
       <div className="flex flex-col items-center pb-2 pt-4 text-center">
@@ -146,7 +149,10 @@ export default function RoutinePage() {
               </div>
             </>
           ) : s.owner_status === 'none' && me?.user_id ? (
-            <Button size="lg" className="w-full" loading={take.isPending} onClick={() => take.mutate({ p_series: s.id, p_member: me.id })}>I’ll be responsible</Button>
+            <div className="grid grid-cols-2 gap-2.5">
+              <Button size="lg" variant="secondary" onClick={() => setSheet('handover')}>Ask someone</Button>
+              <Button size="lg" loading={take.isPending} onClick={() => take.mutate({ p_series: s.id, p_member: me.id })}>I’ll be responsible</Button>
+            </div>
           ) : canManage || myDays.length > 0 ? (
             <Button size="lg" variant="secondary" className="w-full" onClick={() => setSheet('handover')}>{s.owner_status === 'none' && !myDays.length ? 'Ask someone' : 'Ask for a change'}</Button>
           ) : null}
@@ -202,10 +208,14 @@ export default function RoutinePage() {
 
       <Sheet open={sheet === 'more'} onClose={() => setSheet(null)} title="Routine">
         <List>
-          <ListRow icon={<UserRound />} chevron={false} label="Ask for a change" onClick={() => setSheet('handover')} />
-          <ListRow icon={<Pencil />} chevron={false} label="Edit routine" onClick={() => setSheet('edit')} />
-          <ListRow icon={<StopCircle />} chevron={false} label={<span className="text-danger">Stop repeating</span>}
-            onClick={() => { setSheet(null); if (confirm('Stop this routine? Upcoming days will be removed; past ones stay in history.')) end.mutate({ p_series: s.id }) }} />
+          {canManage && <>
+            <ListRow icon={<UserRound />} chevron={false} label="Ask for a change" onClick={() => setSheet('handover')} />
+            <ListRow icon={<Pencil />} chevron={false} label="Edit routine" onClick={() => setSheet('edit')} />
+            <ListRow icon={<StopCircle />} chevron={false} label="Stop repeating" sub="Keeps it in the list as stopped"
+              onClick={() => { setSheet(null); if (confirm('Stop this routine? Upcoming days will be removed; past ones stay in history.')) end.mutate({ p_series: s.id }) }} />
+          </>}
+          <ListRow icon={<Trash2 />} chevron={false} label={<span className="text-danger">Delete routine</span>} sub="Moves it to Recently deleted for 30 days"
+            onClick={() => { setSheet(null); if (confirm('Delete this routine and its upcoming days? You can bring it back from Recently deleted for 30 days.')) del.series(s, () => nav('/tasks')) }} />
         </List>
       </Sheet>
       <TakeDaysSheet open={sheet === 'take-days'} onClose={() => setSheet(null)} series={s} />
