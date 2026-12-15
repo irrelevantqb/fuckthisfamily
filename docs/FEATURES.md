@@ -32,8 +32,9 @@
 - **Phone push:** VAPID keys + function secrets + Vault secrets (docs/ENV.md). iPhone requires
   installing to the Home Screen. Verified end-to-end against a test push endpoint; real-device
   delivery should be checked on your phones.
-- **Auth emails:** Supabase's built-in mailer is rate-limited (a few per hour). For real use
-  add SMTP (Supabase → Authentication → SMTP). Email confirmation is on by default.
+- **Auth emails:** email confirmation is turned off because Supabase's built-in mailer only
+  reaches your Supabase org's members. Password reset and "Email link" sign-in need SMTP
+  (Supabase → Authentication → SMTP) to work for family members. See docs/SETUP.md.
 
 ## 🗓️ Planned
 - **Phase 2:** Ask AI (Gemini Flash-Lite) for natural-language task creation and summaries;
