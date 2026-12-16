@@ -1,5 +1,5 @@
 import clsx from 'clsx'
-import { AlertTriangle, Bus, Car, CheckCircle2, Dog, Repeat, ShoppingBag, Sparkles, Stethoscope, Wrench } from 'lucide-react'
+import { AlertTriangle, Bus, Car, Check, CheckCircle2, Dog, Repeat, ShoppingBag, Sparkles, Stethoscope, Wrench } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
@@ -26,30 +26,66 @@ export const KIND_META: Record<TaskKind, { label: string; icon: typeof Car }> = 
   dog_care: { label: 'Dog care', icon: Dog },
 }
 
+/** Past its time and still open: someone can tick it off (for the person responsible, too). */
+export function isLate(task: Task) {
+  if (['completed', 'cancelled'].includes(task.status) || task.deleted_at) return false
+  return task.status === 'overdue' || (!!task.due_at && !!task.assignee_member_id && Date.parse(task.due_at) <= Date.now())
+}
+
+/** Mark a task done — yours, or someone else's for them — with Undo in the toast. */
+export function useMarkDone() {
+  const qc = useQueryClient()
+  const { me, memberById } = useHH()
+  const refresh = () => ['tasks', 'task', 'requests', 'activity', 'busy', 'chat-tasks'].forEach((k) => qc.invalidateQueries({ queryKey: [k] }))
+  return async (task: Pick<Task, 'id' | 'title' | 'assignee_member_id'>) => {
+    const who = task.assignee_member_id && task.assignee_member_id !== me?.id ? memberById(task.assignee_member_id) : undefined
+    if (!confirm(who ? `Mark “${task.title}” done for ${who.display_name}?` : `Mark “${task.title}” done?`)) return false
+    try {
+      must(await supabase.rpc('complete_task', { p_task: task.id }))
+      refresh()
+      toast.success(who ? `Done for ${who.display_name.split(' ')[0]} — they’ll be told` : 'Marked done 🎉', {
+        action: { label: 'Undo', onClick: async () => {
+          try { must(await supabase.rpc('reopen_task', { p_task: task.id })); refresh() } catch (e) { toast.error(errorMessage(e)) }
+        } },
+      })
+      return true
+    } catch (e) { toast.error(errorMessage(e)); return false }
+  }
+}
+
 export function TaskCard({ task, request }: { task: Task; request?: TaskRequest; compact?: boolean }) {
   const { memberById, tz } = useHH()
   const nav = useNavigate()
+  const markDone = useMarkDone()
   const assignee = memberById(task.assignee_member_id)
   const Icon = KIND_META[task.kind].icon
   const asked = request ? memberById(request.requested_member_id) : undefined
   const done = task.status === 'completed' || task.status === 'cancelled'
+  const late = isLate(task)
   return (
-    <button onClick={() => nav(`/tasks/${task.id}`)}
-      className={clsx('glass flex w-full items-center gap-3.5 rounded-[24px] p-3.5 pr-4 text-left transition active:scale-[.99]',
-        task.status === 'overdue' && 'ring-danger/40')}>
-      <span className={clsx('flex h-11 w-11 shrink-0 items-center justify-center rounded-full', done ? 'bg-soft text-muted' : 'bg-accent text-accent-fg')}><Icon className="h-5 w-5" /></span>
-      <span className="min-w-0 flex-1">
-        <span className={clsx('block truncate font-medium', done && 'text-muted line-through')}>{task.title}</span>
-        <span className="mt-0.5 flex items-center gap-2 truncate text-[13px] text-muted">
-          <span>{fmtWhen(task.due_at, tz)}</span>
-          <span className="text-line-strong">·</span>
-          {task.help_wanted && !done ? <span className="font-medium text-ink">{assignee?.display_name ?? 'Someone'} needs help</span>
-            : task.status === 'requested' && asked ? <span>Asked {asked.display_name}</span> : <StatusDot status={task.status} />}
-          {task.recurrence && <span className="inline-flex items-center gap-1"><Repeat className="h-3 w-3" />{repeatLabel(task.recurrence)}</span>}
+    <div className={clsx('glass flex w-full items-center rounded-[24px] transition', task.status === 'overdue' && 'ring-danger/40')}>
+      <button onClick={() => nav(`/tasks/${task.id}`)}
+        className={clsx('flex min-w-0 flex-1 items-center gap-3.5 p-3.5 text-left active:scale-[.99]', late ? 'pr-2' : 'pr-4')}>
+        <span className={clsx('flex h-11 w-11 shrink-0 items-center justify-center rounded-full', done ? 'bg-soft text-muted' : 'bg-accent text-accent-fg')}><Icon className="h-5 w-5" /></span>
+        <span className="min-w-0 flex-1">
+          <span className={clsx('block truncate font-medium', done && 'text-muted line-through')}>{task.title}</span>
+          <span className="mt-0.5 flex items-center gap-2 truncate text-[13px] text-muted">
+            <span>{fmtWhen(task.due_at, tz)}</span>
+            <span className="text-line-strong">·</span>
+            {task.help_wanted && !done ? <span className="font-medium text-ink">{assignee?.display_name ?? 'Someone'} needs help</span>
+              : task.status === 'requested' && asked ? <span>Asked {asked.display_name}</span> : <StatusDot status={task.status} />}
+            {task.recurrence && <span className="inline-flex items-center gap-1"><Repeat className="h-3 w-3" />{repeatLabel(task.recurrence)}</span>}
+          </span>
         </span>
-      </span>
-      {assignee ? <Avatar member={assignee} size={32} /> : !done && <span className="flex h-8 w-8 items-center justify-center rounded-full border border-dashed border-line-strong text-sm text-muted">?</span>}
-    </button>
+        {assignee ? <Avatar member={assignee} size={32} /> : !done && <span className="flex h-8 w-8 items-center justify-center rounded-full border border-dashed border-line-strong text-sm text-muted">?</span>}
+      </button>
+      {late && (
+        <button type="button" aria-label={`Mark ${task.title} done`} onClick={() => markDone(task)}
+          className="group mr-3 flex h-10 w-10 shrink-0 items-center justify-center rounded-full ring-2 ring-line-strong transition active:scale-90 active:bg-ok active:ring-ok">
+          <Check className="h-5 w-5 text-muted transition group-active:text-white" strokeWidth={2.5} />
+        </button>
+      )}
+    </div>
   )
 }
 

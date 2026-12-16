@@ -1069,6 +1069,129 @@ begin
   perform pg_temp.as_admin();
 end $$;
 
+-- ---------------------------------------------------------------- mark done for, breaks, chat cards
+do $$
+declare h uuid := pg_temp.g('h'); dad uuid := pg_temp.g('dad'); mom uuid := pg_temp.g('mom');
+        t uuid; sid uuid; sid2 uuid; b uuid; fam uuid; m public.chat_messages; n int; tz text;
+        d0 date; first_day date;
+begin
+  -- D1 Dad checks off Mom's task for her
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
+  t := public.create_task(h, 'Water plants', now() - interval '2 hours', 15, 'general', p_mode => 'self');
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a2');
+  perform public.complete_task(t);
+  perform pg_temp.as_admin();
+  perform pg_temp.ok((select status = 'completed' and assignee_member_id = mom and completed_by_member_id = dad from public.tasks where id = t),
+                     'D1 Dad can mark Mom''s task done; it stays hers');
+  perform pg_temp.ok(exists (select 1 from public.task_activity where task_id = t and action = 'completed_for'
+                             and details ->> 'for_member_id' = mom::text), 'D1 history says done for Mom');
+  perform pg_temp.ok((select count(*) from public.scheduled_notifications where task_id = t and target_member_id = mom
+                      and payload ->> 'title' = 'Checked off: Water plants') = 1, 'D1 Mom is told once');
+  select id into fam from public.chat_threads where household_id = h and kind = 'family';
+  perform pg_temp.ok(exists (select 1 from public.chat_messages where thread_id = fam and kind = 'done' and task_id = t
+                             and author_member_id = dad), 'C1 a celebration card is posted in the family chat');
+  perform pg_temp.ok(not exists (select 1 from public.scheduled_notifications where kind = 'chat_message'
+                                 and payload ->> 'body' like '%Water plants%'), 'C1 the card sends no chat push');
+
+  -- B1 a break skips routine days already created, only for the routines picked
+  tz := internal.household_tz(h);
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a2');
+  sid := public.create_routine(h, 'School run', now() + interval '1 day', '{"freq":"daily"}'::jsonb, dad);
+  sid2 := public.create_routine(h, 'Piano', now() + interval '1 day', '{"freq":"daily"}'::jsonb, dad);
+  d0 := ((now() + interval '1 day') at time zone tz)::date;
+  perform pg_temp.ok((select count(*) from public.tasks where series_id = sid and status <> 'cancelled') > 5, 'B1 routine days exist');
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
+  b := public.save_routine_break(h, 'Winter break', d0 + 2, d0 + 4, array[sid]);
+  perform pg_temp.as_admin();
+  perform pg_temp.ok((select count(*) from public.tasks where series_id = sid and skipped_break_id = b and status = 'cancelled') = 3,
+                     'B1 three School run days are off');
+  perform pg_temp.ok((select count(*) from public.tasks where series_id = sid2 and status = 'cancelled') = 0, 'B1 Piano is untouched');
+  perform pg_temp.ok(exists (select 1 from public.task_activity a join public.tasks x on x.id = a.task_id
+                             where x.series_id = sid and a.action = 'skipped' and a.details ->> 'break' = 'Winter break'),
+                     'B1 history says why');
+  perform pg_temp.ok((select count(*) from public.scheduled_notifications where target_member_id = dad
+                      and payload ->> 'title' like 'Winter break%') = 1, 'B1 Dad gets one heads-up');
+  -- B2 days generated later skip the break too
+  perform pg_temp.ok(not exists (select 1 from internal.series_occurrences(sid, d0 + 2, d0 + 4)), 'B2 no new days inside the break');
+  perform pg_temp.ok((select count(*) from internal.series_occurrences(sid, d0, d0 + 6)) = 4, 'B2 days around it still repeat');
+  -- B3 shortening the break brings back the day it no longer covers
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
+  perform public.save_routine_break(h, 'Winter break', d0 + 2, d0 + 3, array[sid], b);
+  perform pg_temp.as_admin();
+  perform pg_temp.ok((select count(*) from public.tasks where series_id = sid and skipped_break_id = b) = 2
+                     and (select status from public.tasks where series_id = sid and (due_at at time zone tz)::date = d0 + 4) = 'accepted',
+                     'B3 the last day is back, still Dad''s');
+  -- B4 deleting the break brings everything back
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a2');
+  perform public.delete_routine_break(b);
+  perform pg_temp.as_admin();
+  perform pg_temp.ok((select count(*) from public.tasks where series_id = sid and status = 'cancelled') = 0, 'B4 deleting the break restores the days');
+  -- B5 outsiders and kids can't add breaks
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000b1');
+  begin
+    perform public.save_routine_break(h, 'x', d0, d0, array[sid]);
+    raise exception 'FAILED: B5 outsider added a break';
+  exception when insufficient_privilege or sqlstate 'P0002' or sqlstate '28000' then null;
+  end;
+  perform pg_temp.ok(true, 'B5 outsiders can''t add breaks');
+  perform pg_temp.as_admin();
+  perform pg_temp.ok((select count(*) from public.routine_breaks where household_id = h) = 0, 'B5 nothing saved');
+
+  -- C2 an ask posts one card, even when asking several people
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
+  t := public.create_task(h, 'Pick up Khang', now() + interval '3 days', 15, 'general');
+  perform public.request_task_many(t, 'everyone');
+  perform pg_temp.as_admin();
+  perform pg_temp.ok((select count(*) from public.task_requests where task_id = t and status = 'pending') >= 2, 'C2 several people asked');
+  perform pg_temp.ok((select count(*) from public.chat_messages where thread_id = fam and kind = 'ask' and task_id = t) = 1, 'C2 one ask card');
+  -- C3 cards don't count as unread
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a2');
+  perform public.mark_chat_read(fam);
+  perform pg_temp.as_admin();
+  update public.chat_members set last_read_at = now() - interval '1 second' where thread_id = fam and member_id = dad;
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a2');
+  perform pg_temp.ok((select unread from public.chat_overview(h) where kind = 'family')
+                     = (select count(*) from public.chat_messages where thread_id = fam and kind = 'text' and deleted_at is null
+                        and author_member_id <> dad and created_at > now() - interval '1 second')
+                     and exists (select 1 from public.chat_messages where thread_id = fam and kind in ('ask', 'done')),
+                     'C3 cards add no red dot');
+  -- C4 replies, reactions and polls
+  m := public.send_message(fam, 'On it', null, (select id from public.chat_messages where thread_id = fam and kind = 'ask' and task_id = t));
+  perform pg_temp.ok(m.reply_to_id is not null, 'C4 reply keeps the quoted message');
+  perform public.react_message(m.id, '❤️');
+  perform public.react_message(m.id, '😂');
+  perform pg_temp.ok((select count(*) from public.chat_reactions where message_id = m.id) = 1
+                     and (select emoji from public.chat_reactions where message_id = m.id) = '😂', 'C4 one reaction per person, changeable');
+  begin
+    perform public.react_message(m.id, '💩');
+    raise exception 'FAILED: C4 odd emoji accepted';
+  exception when check_violation then null;
+  end;
+  m := public.send_poll(fam, 'Pho or pizza?', array['Pho', 'Pizza', '']);
+  perform pg_temp.ok(jsonb_array_length(m.poll -> 'options') = 2, 'C4 a poll with two choices');
+  perform public.vote_poll(m.id, 0);
+  perform public.vote_poll(m.id, 1);
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
+  perform public.vote_poll(m.id, 1);
+  perform pg_temp.ok((select count(*) from public.chat_poll_votes where message_id = m.id and option = 1) = 2, 'C4 votes are one per person');
+  begin
+    perform public.vote_poll(m.id, 5);
+    raise exception 'FAILED: C4 vote for a missing choice';
+  exception when sqlstate '22023' then null;
+  end;
+  -- C5 outsiders can't see or vote
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000b1');
+  perform pg_temp.ok((select count(*) from public.chat_poll_votes) = 0 and (select count(*) from public.chat_reactions) = 0,
+                     'C5 outsiders can''t see votes or reactions');
+  begin
+    perform public.vote_poll(m.id, 0);
+    raise exception 'FAILED: C5 outsider voted';
+  exception when insufficient_privilege then null;
+  end;
+  perform pg_temp.ok(true, 'C5 outsiders can''t vote');
+  perform pg_temp.as_admin();
+end $$;
+
 -- demo household is labelled and separate
 do $$
 declare d uuid;

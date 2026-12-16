@@ -8,6 +8,7 @@ import { useDeleteTask } from '../components/trash'
 import { useOpenRequests, useSeries, useSeriesRequests, useTasks } from '../lib/queries'
 import { collapseSeries } from '../lib/recurrence'
 import { routineLabel, whoLabel } from '../components/routines'
+import { BreaksSection } from '../components/breaks'
 import { fmtDay, inTz } from '../lib/time'
 import type { Task } from '../lib/types'
 
@@ -59,6 +60,7 @@ export default function TasksPage() {
           { value: 'all', label: 'All' }, { value: 'routines', label: 'Routines' }, { value: 'done', label: 'Done' },
         ]} />
       </div>
+      {tab === 'routines' && (series ?? []).length > 0 && <div className="mt-2"><BreaksSection /></div>}
       {tab === 'routines' ? (
         (series ?? []).length === 0 ? (
           <div className="mt-6"><Empty icon={<Repeat className="h-8 w-8" />} title="No routines yet" action={<Button onClick={() => setOpen(true)}>Create a task</Button>}>

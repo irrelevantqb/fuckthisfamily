@@ -45,6 +45,7 @@ export interface Task {
   reminder_minutes: number[]; recurrence: { freq: string; interval?: number; days?: number[] } | null
   series_id: string | null; version: number; completed_at: string | null; completed_by_member_id: string | null
   created_at: string; updated_at: string; help_wanted: boolean
+  deleted_at?: string | null; skipped_break_id?: string | null
 }
 export type Recurrence = { freq: string; interval?: number; days?: number[] }
 export interface TaskSeries {
@@ -107,8 +108,19 @@ export interface Invitation {
 export interface ChatOverview {
   thread_id: string; kind: 'family' | 'direct'; other_member_id: string | null; last_message_at: string | null
   last_body: string | null; last_has_photo: boolean; last_author_member_id: string | null; unread: number
+  last_kind?: ChatKind | null
+}
+export type ChatKind = 'text' | 'ask' | 'help' | 'done' | 'poll'
+export interface ChatReaction { message_id: number; member_id: string; emoji: string; created_at: string }
+export interface ChatPollVote { message_id: number; member_id: string; option: number }
+export interface ChatMemberRow { thread_id: string; member_id: string; last_read_at: string }
+export interface RoutineBreak {
+  id: string; household_id: string; title: string; starts_on: string; ends_on: string; series_ids: string[]
+  created_by_member_id: string | null; created_at: string
 }
 export interface ChatMessage {
   id: number; thread_id: string; household_id: string; author_member_id: string | null; body: string
   photo_path: string | null; created_at: string; deleted_at: string | null
+  kind: ChatKind; task_id: string | null; reply_to_id: number | null
+  poll: { question: string; options: string[] } | null
 }

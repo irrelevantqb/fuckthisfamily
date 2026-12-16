@@ -1,10 +1,11 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import clsx from 'clsx'
-import { ChevronLeft, MapPin, MoreHorizontal, Pencil, StopCircle, Trash2, UserRound } from 'lucide-react'
+import { ChevronLeft, MapPin, Palmtree, MoreHorizontal, Pencil, StopCircle, Trash2, UserRound } from 'lucide-react'
 import { useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 import { useHH } from '../app/household'
+import { BreakSheet, breakDates, useUpcomingBreaks } from '../components/breaks'
 import { Avatar, Button, Chip, Empty, Field, IconButton, List, ListRow, SectionTitle, Sheet, Spinner } from '../components/ui'
 import { KIND_META } from '../components/tasks'
 import { daysLabel, HandoverSheet, ownerForDay, routineLabel, scheduleDays, SERIES_KEYS, TakeDaysSheet, whoLabel } from '../components/routines'
@@ -14,13 +15,15 @@ import { supabase } from '../lib/supabase'
 import { errorMessage, isConflict, must } from '../lib/errors'
 import { useRpc, useSeriesRequests } from '../lib/queries'
 import { DAY_NAMES, durationLabel, fmt, fmtDay, inTz } from '../lib/time'
-import type { Task, TaskSeries } from '../lib/types'
+import type { RoutineBreak, Task, TaskSeries } from '../lib/types'
 
 export default function RoutinePage() {
   const { id = '' } = useParams()
   const { hid, tz, me, memberById, isAdmin, pets } = useHH()
   const nav = useNavigate()
-  const [sheet, setSheet] = useState<null | 'more' | 'handover' | 'edit' | 'decline' | 'take-days'>(null)
+  const [sheet, setSheet] = useState<null | 'more' | 'handover' | 'edit' | 'decline' | 'take-days' | 'break'>(null)
+  const [editBreak, setEditBreak] = useState<RoutineBreak | null>(null)
+  const upcomingBreaks = useUpcomingBreaks()
   const [declineMsg, setDeclineMsg] = useState('')
   const [params] = useSearchParams()
   const [showDetails, setShowDetails] = useState(params.get('details') === '1')
@@ -56,6 +59,7 @@ export default function RoutinePage() {
   const Icon = KIND_META[s.kind].icon
   const pet = pets.find((p) => p.id === s.related_pet_id)
   const related = memberById(s.related_member_id)
+  const myBreaks = upcomingBreaks.filter((b) => b.series_ids.includes(s.id))
 
   if (myReq && s.active && !showDetails) {
     const first = firstDay(daysQ.data ?? [], s.id, myReq.days, tz)
@@ -167,7 +171,14 @@ export default function RoutinePage() {
         </div>
       )}
 
-      <SectionTitle>Coming up</SectionTitle>
+      {myBreaks.map((b) => (
+        <button key={b.id} type="button" onClick={() => { setEditBreak(b); setSheet('break') }}
+          className="mt-4 flex w-full items-center gap-3 rounded-[22px] bg-soft px-4 py-3 text-left">
+          <Palmtree className="h-5 w-5 shrink-0" />
+          <span className="min-w-0 flex-1"><span className="block font-medium">Off {breakDates(b)}</span><span className="block text-sm text-muted">{b.title}</span></span>
+        </button>
+      ))}
+      <SectionTitle action={s.active && me?.kind === 'adult' && <button type="button" className="text-sm font-semibold" onClick={() => { setEditBreak(null); setSheet('break') }}>Skip days…</button>}>Coming up</SectionTitle>
       {(daysQ.data ?? []).length === 0 ? <p className="px-1 text-sm text-muted">{s.active ? 'No upcoming days yet.' : 'This routine has stopped.'}</p> : (
         <List>
           {(daysQ.data ?? []).map((t) => {
@@ -218,6 +229,7 @@ export default function RoutinePage() {
             onClick={() => { setSheet(null); if (confirm('Delete this routine and its upcoming days? You can bring it back from Recently deleted for 30 days.')) del.series(s, () => nav('/tasks')) }} />
         </List>
       </Sheet>
+      <BreakSheet open={sheet === 'break'} onClose={() => setSheet(null)} initial={editBreak} preselect={[s.id]} />
       <TakeDaysSheet open={sheet === 'take-days'} onClose={() => setSheet(null)} series={s} />
       <HandoverSheet open={sheet === 'handover'} onClose={() => setSheet(null)} series={s} title={s.owner_status === 'none' ? 'Who should be responsible?' : 'Ask for a change'} />
       {sheet === 'edit' && <EditRoutineSheet series={s} onClose={() => setSheet(null)} />}

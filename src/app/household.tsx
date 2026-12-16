@@ -36,8 +36,9 @@ const LIVE_TABLES: Record<string, string[]> = {
   availability_blocks: ['blocks', 'busy', 'suggest', 'available-now'],
   recurring_schedules: ['schedules', 'busy', 'suggest', 'available-now'],
   schedule_exceptions: ['schedules', 'busy', 'suggest'],
-  tasks: ['tasks', 'task', 'busy', 'suggest', 'pet-status', 'available-now'],
-  task_requests: ['requests', 'tasks', 'task'],
+  tasks: ['tasks', 'task', 'busy', 'suggest', 'pet-status', 'available-now', 'chat-tasks'],
+  task_requests: ['requests', 'tasks', 'task', 'chat-tasks'],
+  routine_breaks: ['breaks', 'tasks', 'series'],
   task_series: ['series'],
   series_requests: ['series-requests', 'series'],
   // a delete hides the row from others (RLS), so the activity log is what tells their lists to refresh
@@ -47,8 +48,10 @@ const LIVE_TABLES: Record<string, string[]> = {
   dog_care_logs: ['dog-logs', 'pet-status'],
   notifications: ['notifications'],
   chat_threads: ['chats'],
-  chat_members: ['chats'],
+  chat_members: ['chats', 'chat-members'],
   chat_messages: ['chats', 'chat-messages'],
+  chat_reactions: ['chat-reactions'],
+  chat_poll_votes: ['chat-votes'],
 }
 
 export function HouseholdProvider({ children }: { children: ReactNode }) {

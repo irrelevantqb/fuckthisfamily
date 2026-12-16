@@ -4,7 +4,7 @@ import { supabase } from './supabase'
 import { must, showError } from './errors'
 import type {
   AvailabilityBlock, CalendarEvent, ChatMessage, ChatOverview, Commitment, DogLog, NotificationRow, PetStatus, RecurringSchedule,
-  ScheduleException, SeriesRequest, Suggestion, Task, TaskRequest, TaskSeries,
+  ScheduleException, SeriesRequest, RoutineBreak, ChatReaction, ChatPollVote, ChatMemberRow, Suggestion, Task, TaskRequest, TaskSeries,
 } from './types'
 
 const OPEN = '(unassigned,requested,accepted,in_progress,declined,overdue)'
@@ -147,6 +147,48 @@ export function useChats(hid: string | undefined) {
     queryKey: ['chats', hid],
     enabled: !!hid,
     queryFn: async () => must(await supabase.rpc('chat_overview', { p_household: hid })) as ChatOverview[],
+  })
+}
+
+export function useBreaks(hid: string | undefined) {
+  return useQuery({
+    queryKey: ['breaks', hid],
+    enabled: !!hid,
+    queryFn: async () => must(await supabase.from('routine_breaks').select('*').eq('household_id', hid!)
+      .order('starts_on')) as RoutineBreak[],
+  })
+}
+
+/** Reactions, poll votes and read markers for one chat. */
+export function useChatExtras(threadId: string | undefined) {
+  const reactions = useQuery({
+    queryKey: ['chat-reactions', threadId], enabled: !!threadId,
+    queryFn: async () => must(await supabase.from('chat_reactions').select('message_id,member_id,emoji,created_at').eq('thread_id', threadId!)) as ChatReaction[],
+  })
+  const votes = useQuery({
+    queryKey: ['chat-votes', threadId], enabled: !!threadId,
+    queryFn: async () => must(await supabase.from('chat_poll_votes').select('message_id,member_id,option').eq('thread_id', threadId!)) as ChatPollVote[],
+  })
+  const members = useQuery({
+    queryKey: ['chat-members', threadId], enabled: !!threadId,
+    queryFn: async () => must(await supabase.from('chat_members').select('thread_id,member_id,last_read_at').eq('thread_id', threadId!)) as ChatMemberRow[],
+  })
+  return { reactions: reactions.data ?? [], votes: votes.data ?? [], readers: members.data ?? [] }
+}
+
+/** The tasks (and their asks) that cards in a chat point to. */
+export function useChatTasks(threadId: string | undefined, taskIds: string[]) {
+  const key = [...new Set(taskIds)].sort()
+  return useQuery({
+    queryKey: ['chat-tasks', threadId, key.join(',')],
+    enabled: !!threadId && key.length > 0,
+    queryFn: async () => {
+      const [t, r] = await Promise.all([
+        supabase.from('tasks').select('*').in('id', key),
+        supabase.from('task_requests').select('*').in('task_id', key),
+      ])
+      return { tasks: must(t) as Task[], requests: must(r) as TaskRequest[] }
+    },
   })
 }
 

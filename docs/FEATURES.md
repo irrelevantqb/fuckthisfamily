@@ -114,3 +114,22 @@
 - Runs on Google Gemini's free tier (Flash-Lite). On the free tier Google may use requests to
   improve its products, and people may read them; the page says so. The family gets 50 AI
   requests a day.
+
+## Mark done for someone else
+- When someone's task is past its time and still open, anyone can tick it off for them: the round ✓
+  on the task row (Home and Tasks), or "Mark done for Mom" on the task screen. The task stays theirs,
+  the history says who checked it off, they get a notification, and the toast has Undo.
+
+## Breaks for routines (Tasks → Routines → Breaks)
+- Add a break (e.g. "Winter break, Dec 22 – Jan 2") and tick which routines are off. Those days are
+  skipped for everyone, the people responsible get one heads-up, and the routines carry on after.
+- "Skip days…" on a routine opens the same sheet with just that routine ticked. Editing or deleting
+  a break brings back the days it no longer covers. The calendar shows the break on those days.
+
+## Family chat
+- Every ask shows up in the family chat as a card with a live status (Waiting / has it ✓ / Done 🎉);
+  the person asked can Accept or Decline right on the card. "Needs help" shows as a card too.
+- Finishing a task posts a small celebration with confetti (Undo takes it back). Cards don't add a
+  red dot or a push.
+- Tap a message to react (❤️😂👍😮😢🙏) or reply; double-tap for ❤️; swipe right to reply.
+- 📊 polls with live results, "Mom is typing…", "Seen by …", and emoji-only messages show big.

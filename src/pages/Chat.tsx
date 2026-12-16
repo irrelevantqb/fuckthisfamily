@@ -1,15 +1,16 @@
 import clsx from 'clsx'
 import { useQueryClient } from '@tanstack/react-query'
 import { format, isSameDay, isToday, isYesterday } from 'date-fns'
-import { ArrowUp, ChevronLeft, ImagePlus, Loader2, MessageCirclePlus, MessagesSquare, Trash2, Users } from 'lucide-react'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { ArrowUp, BarChart3, ChevronLeft, ImagePlus, Loader2, MessageCirclePlus, MessagesSquare, Reply, Users, X } from 'lucide-react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
 import { useHH } from '../app/household'
 import { Avatar, Empty, IconButton, List, PageHeader, Sheet, Spinner } from '../components/ui'
 import { supabase } from '../lib/supabase'
 import { errorMessage, must } from '../lib/errors'
-import { useChatMessages, useChats } from '../lib/queries'
+import { useChatExtras, useChatMessages, useChats, useChatTasks } from '../lib/queries'
+import { AskCard, DoneCard, MessageMenu, PollCard, PollSheet, ReactionChips, ReplyQuote, isEmojiOnly, names } from '../components/chat'
 import { usePhotoUrl, uploadChatPhoto } from '../lib/photos'
 import { inTz } from '../lib/time'
 import type { ChatMessage, ChatOverview } from '../lib/types'
@@ -68,8 +69,10 @@ export function ChatRow({ c, dot }: { c: ChatOverview; dot?: boolean }) {
   if (!c.last_message_at) preview = c.kind === 'family' ? 'Say hi to everyone' : 'No messages yet'
   else {
     const who = c.last_author_member_id === me?.id ? 'You' : c.kind === 'family' ? memberById(c.last_author_member_id)?.display_name.split(' ')[0] : null
-    const text = c.last_body || (c.last_has_photo ? '📷 Photo' : '')
-    preview = who ? `${who}: ${text}` : text
+    const text = c.last_kind === 'done' ? `✅ finished ${c.last_body}` : c.last_kind === 'ask' ? `asked: ${c.last_body}`
+      : c.last_kind === 'help' ? `needs help: ${c.last_body}` : c.last_kind === 'poll' ? `📊 ${c.last_body}`
+      : c.last_body || (c.last_has_photo ? '📷 Photo' : '')
+    preview = who ? `${who} ${c.last_kind && c.last_kind !== 'text' && c.last_kind !== 'poll' ? '' : ': '}${text}`.replace(' : ', ': ') : text
   }
   const size = dot ? 40 : 48
   return (
@@ -136,16 +139,27 @@ export function ChatThreadPage() {
   const thread = chats.data?.find((c) => c.thread_id === threadId)
   const msgsQ = useChatMessages(threadId)
   const msgs = msgsQ.data ?? []
+  const { reactions, votes, readers } = useChatExtras(threadId)
+  const cardTasks = useChatTasks(threadId, msgs.filter((m) => m.task_id && m.kind !== 'text' && m.kind !== 'poll').map((m) => m.task_id!))
   const [text, setText] = useState('')
   const [sending, setSending] = useState(false)
-  const [selected, setSelected] = useState<number | null>(null)
+  const [menuFor, setMenuFor] = useState<number | null>(null)
+  const [replyTo, setReplyTo] = useState<ChatMessage | null>(null)
+  const [polling, setPolling] = useState(false)
   const [viewing, setViewing] = useState<string | null>(null)
+  const [typing, setTyping] = useState<Record<string, number>>({})
+  const [flashId, setFlashId] = useState<number | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
+  const inputRef = useRef<HTMLTextAreaElement>(null)
   const bottom = useRef<HTMLDivElement>(null)
+  const lastTap = useRef<{ id: number; at: number } | null>(null)
+  const swipe = useRef<{ id: number; x: number; y: number; el: HTMLElement } | null>(null)
+  const channel = useRef<ReturnType<typeof supabase.channel> | null>(null)
+  const lastTypingSent = useRef(0)
   const lastId = msgs[msgs.length - 1]?.id
 
   // keep the newest message in view, and count it as read
-  useLayoutEffect(() => { bottom.current?.scrollIntoView({ block: 'end' }) }, [lastId])
+  useLayoutEffect(() => { bottom.current?.scrollIntoView({ block: 'end' }) }, [lastId, cardTasks.isSuccess])
   useEffect(() => {
     if (!threadId || !thread) return
     if (thread.unread > 0 || lastId) {
@@ -155,19 +169,51 @@ export function ChatThreadPage() {
     }
   }, [threadId, lastId, thread?.unread]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // "Mom is typing…": a short-lived broadcast, nothing is stored
+  useEffect(() => {
+    if (!threadId || !me) return
+    const ch = supabase.channel(`typing:${threadId}`, { config: { broadcast: { self: false } } })
+    ch.on('broadcast', { event: 'typing' }, ({ payload }) => {
+      const id = (payload as { member?: string }).member
+      if (id && id !== me.id) setTyping((t) => ({ ...t, [id]: Date.now() }))
+    }).subscribe()
+    channel.current = ch
+    const tick = setInterval(() => setTyping((t) => {
+      const keep = Object.fromEntries(Object.entries(t).filter(([, at]) => Date.now() - at < 4000))
+      return Object.keys(keep).length === Object.keys(t).length ? t : keep
+    }), 1000)
+    return () => { clearInterval(tick); supabase.removeChannel(ch); channel.current = null }
+  }, [threadId, me?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  // a new message from someone means they stopped typing
+  useEffect(() => {
+    const last = msgs[msgs.length - 1]
+    if (last?.author_member_id && typing[last.author_member_id]) setTyping(({ [last.author_member_id!]: _, ...rest }) => rest)
+  }, [lastId]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const byId = useMemo(() => new Map(msgs.map((m) => [m.id, m])), [msgs])
+
   if (chats.isLoading) return <Spinner />
   if (!thread) return <div className="pt-3"><IconButton label="Back" onClick={() => nav('/chat')}><ChevronLeft /></IconButton><Empty title="Chat not found">You may not be in this chat.</Empty></div>
 
   const other = memberById(thread.other_member_id)
   const title = thread.kind === 'family' ? household.name || 'Family' : other?.display_name ?? 'Chat'
+  const refresh = (...keys: string[]) => keys.forEach((k) => qc.invalidateQueries({ queryKey: [k, threadId] }))
 
+  function onType(v: string) {
+    setText(v)
+    if (v && channel.current && me && Date.now() - lastTypingSent.current > 2500) {
+      lastTypingSent.current = Date.now()
+      channel.current.send({ type: 'broadcast', event: 'typing', payload: { member: me.id } })
+    }
+  }
   async function send(photoPath: string | null = null) {
     const body = text.trim()
     if (!body && !photoPath) return
     setSending(true)
     try {
-      must(await supabase.rpc('send_message', { p_thread: threadId, p_body: photoPath ? '' : body, p_photo_path: photoPath }))
+      must(await supabase.rpc('send_message', { p_thread: threadId, p_body: photoPath ? '' : body, p_photo_path: photoPath, p_reply_to: replyTo?.id ?? null }))
       if (!photoPath) setText('')
+      setReplyTo(null)
       qc.invalidateQueries({ queryKey: ['chat-messages', threadId] }); qc.invalidateQueries({ queryKey: ['chats'] })
     } catch (e) { toast.error(errorMessage(e)) } finally { setSending(false) }
   }
@@ -178,76 +224,178 @@ export function ChatThreadPage() {
     catch (e) { toast.error(errorMessage(e)); setSending(false) }
     finally { if (fileRef.current) fileRef.current.value = '' }
   }
+  async function sendPoll(q: string, opts: string[]) {
+    try {
+      must(await supabase.rpc('send_poll', { p_thread: threadId, p_question: q, p_options: opts }))
+      qc.invalidateQueries({ queryKey: ['chat-messages', threadId] }); qc.invalidateQueries({ queryKey: ['chats'] })
+    } catch (e) { toast.error(errorMessage(e)); throw e }
+  }
   async function remove(m: ChatMessage) {
     try {
       must(await supabase.rpc('delete_message', { p_message: m.id }))
       if (m.photo_path) await supabase.storage.from('chat-photos').remove([m.photo_path])
-      setSelected(null); qc.invalidateQueries({ queryKey: ['chat-messages', threadId] }); qc.invalidateQueries({ queryKey: ['chats'] })
+      setMenuFor(null); qc.invalidateQueries({ queryKey: ['chat-messages', threadId] }); qc.invalidateQueries({ queryKey: ['chats'] })
     } catch (e) { toast.error(errorMessage(e)) }
   }
+  async function react(m: ChatMessage, emoji: string | null) {
+    setMenuFor(null)
+    try { must(await supabase.rpc('react_message', { p_message: m.id, p_emoji: emoji })); refresh('chat-reactions') }
+    catch (e) { toast.error(errorMessage(e)) }
+  }
+  async function vote(m: ChatMessage, option: number | null) {
+    try { must(await supabase.rpc('vote_poll', { p_message: m.id, p_option: option })); refresh('chat-votes') }
+    catch (e) { toast.error(errorMessage(e)) }
+  }
+  function startReply(m: ChatMessage) { setReplyTo(m); setMenuFor(null); inputRef.current?.focus() }
+  function jumpTo(id: number) {
+    document.getElementById(`msg-${id}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    setFlashId(id); setTimeout(() => setFlashId(null), 1300)
+  }
+  function tap(m: ChatMessage) {
+    const now = Date.now()
+    if (lastTap.current?.id === m.id && now - lastTap.current.at < 320 && !m.deleted_at) {
+      lastTap.current = null
+      react(m, reactions.find((r) => r.message_id === m.id && r.member_id === me?.id)?.emoji === '❤️' ? null : '❤️')
+      return
+    }
+    lastTap.current = { id: m.id, at: now }
+    if (m.photo_path && menuFor !== m.id) setViewing(m.photo_path)
+    else if (!m.deleted_at) setMenuFor(menuFor === m.id ? null : m.id)
+  }
+  // swipe a message to the right to reply
+  const touch = (m: ChatMessage) => ({
+    onTouchStart: (e: React.TouchEvent<HTMLDivElement>) => { swipe.current = { id: m.id, x: e.touches[0].clientX, y: e.touches[0].clientY, el: e.currentTarget } },
+    onTouchMove: (e: React.TouchEvent) => {
+      const s = swipe.current
+      if (!s || s.id !== m.id) return
+      const dx = e.touches[0].clientX - s.x, dy = Math.abs(e.touches[0].clientY - s.y)
+      if (dy > 30) { s.el.style.transform = ''; swipe.current = null; return }
+      s.el.style.transform = `translateX(${Math.max(0, Math.min(dx, 72))}px)`
+    },
+    onTouchEnd: (e: React.TouchEvent) => {
+      const s = swipe.current
+      swipe.current = null
+      if (!s) return
+      const dx = e.changedTouches[0].clientX - s.x
+      s.el.style.transition = 'transform .2s'; s.el.style.transform = ''
+      setTimeout(() => { s.el.style.transition = '' }, 200)
+      if (dx > 56 && !m.deleted_at) { navigator.vibrate?.(10); startReply(m) }
+    },
+  })
+
+  const myLast = [...msgs].reverse().find((m) => m.author_member_id === me?.id && (m.kind === 'text' || m.kind === 'poll') && !m.deleted_at)
+  const seenBy = myLast ? readers.filter((r) => r.member_id !== me?.id && r.last_read_at >= myLast.created_at).map((r) => memberById(r.member_id)) : []
+  const typingNow = Object.keys(typing).map((id) => memberById(id)).filter(Boolean)
 
   return (
-    <div className="pb-24">
+    <div className="pb-28" onClick={(e) => { if (menuFor && !(e.target as HTMLElement).closest('[data-msg]')) setMenuFor(null) }}>
       <div className="safe-top sticky top-0 z-30 -mx-5 flex items-center gap-3 bg-canvas/80 px-5 pb-3 pt-3 backdrop-blur-xl">
         <IconButton label="Back" onClick={() => nav('/chat')}><ChevronLeft /></IconButton>
-        {thread.kind === 'family'
-          ? <FamilyStack size={40} />
-          : <Avatar member={other} size={40} />}
+        {thread.kind === 'family' ? <FamilyStack size={40} /> : <Avatar member={other} size={40} />}
         <div className="min-w-0">
           <div className="truncate text-[17px] font-semibold">{title}</div>
-          <div className="text-xs text-muted">{thread.kind === 'family' ? 'Everyone in the family' : 'Just the two of you'}</div>
+          <div className="truncate text-xs text-muted">
+            {typingNow.length ? <span className="font-medium text-ink">{names(typingNow)} {typingNow.length > 1 ? 'are' : 'is'} typing…</span>
+              : thread.kind === 'family' ? 'Everyone in the family' : 'Just the two of you'}
+          </div>
         </div>
       </div>
 
       {msgsQ.isLoading ? <Spinner /> : msgs.length === 0 ? (
-        <Empty icon={<MessagesSquare />} title="No messages yet">{thread.kind === 'family' ? 'Everyone with a login will see what you write here.' : `Only you and ${other?.display_name ?? 'them'} can see this.`}</Empty>
+        <Empty icon={<MessagesSquare />} title="No messages yet">{thread.kind === 'family' ? 'Everyone with a login will see what you write here. Asks and finished tasks show up here too.' : `Only you and ${other?.display_name ?? 'them'} can see this.`}</Empty>
       ) : (
         <div className="space-y-1 pt-2">
           {msgs.map((m, i) => {
             const prev = msgs[i - 1]
             const mine = m.author_member_id === me?.id
             const newDay = !prev || !isSameDay(inTz(prev.created_at, tz), inTz(m.created_at, tz))
-            const groupStart = !mine && (newDay || prev?.author_member_id !== m.author_member_id)
+            const card = m.kind === 'ask' || m.kind === 'help' || m.kind === 'done'
+            if (card) {
+              return (
+                <div key={m.id} id={`msg-${m.id}`} className={clsx(flashId === m.id && 'flash')}>
+                  {newDay && <p className="py-3 text-center text-xs font-medium text-muted">{dayLabel(m.created_at, tz)}</p>}
+                  <div className="my-2">
+                    {m.kind === 'done' ? <DoneCard m={m} task={cardTasks.data?.tasks.find((t) => t.id === m.task_id)} /> : <AskCard m={m} data={cardTasks.data} onChange={() => qc.invalidateQueries({ queryKey: ['chat-tasks', threadId] })} />}
+                  </div>
+                </div>
+              )
+            }
+            const prevCard = prev && (prev.kind === 'ask' || prev.kind === 'help' || prev.kind === 'done')
+            const groupStart = !mine && (newDay || prevCard || prev?.author_member_id !== m.author_member_id)
             const showAuthor = groupStart && thread.kind === 'family'
             const author = memberById(m.author_member_id)
+            const mr = reactions.filter((r) => r.message_id === m.id)
+            const big = !m.deleted_at && !m.photo_path && m.kind === 'text' && isEmojiOnly(m.body)
             return (
-              <div key={m.id}>
+              <div key={m.id} id={`msg-${m.id}`}>
                 {newDay && <p className="py-3 text-center text-xs font-medium text-muted">{dayLabel(m.created_at, tz)}</p>}
-                <div className={clsx('flex gap-2', showAuthor ? 'items-start' : 'items-end', mine ? 'justify-end' : 'justify-start', groupStart && 'mt-2')}>
+                <div className={clsx('flex gap-2', showAuthor ? 'items-start' : 'items-end', mine ? 'justify-end' : 'justify-start', groupStart && 'mt-2', mr.length && 'mb-2')}>
                   {!mine && (groupStart ? <span className={clsx(showAuthor && 'mt-5')}><Avatar member={author} size={28} /></span> : <span className="w-7 shrink-0" />)}
-                  <div className={clsx('max-w-[78%]', mine && 'flex flex-col items-end')}>
+                  <div data-msg className={clsx(m.kind === 'poll' ? 'w-[82%]' : 'max-w-[78%]', mine && 'flex flex-col items-end')} {...touch(m)}>
                     {showAuthor && <p className="mb-0.5 ml-3 text-xs text-muted">{author?.display_name ?? 'Someone'}</p>}
-                    <button type="button" onClick={() => { if (m.photo_path) setViewing(m.photo_path); if (mine && !m.deleted_at) setSelected(selected === m.id ? null : m.id) }}
-                      className={clsx('block text-left text-[15px] leading-snug', m.photo_path ? 'overflow-hidden rounded-[20px]' : 'rounded-[20px] px-3.5 py-2',
-                        m.deleted_at ? 'italic text-muted ring-1 ring-line' : mine ? (m.photo_path ? '' : 'bg-accent text-accent-fg') : (m.photo_path ? '' : 'glass'))}>
-                      {m.deleted_at ? 'Message deleted' : m.photo_path ? <ChatPhoto path={m.photo_path} /> : <span className="whitespace-pre-wrap break-words">{m.body}</span>}
-                    </button>
-                    {selected === m.id && (
-                      <div className="mt-1 flex items-center gap-2 text-xs text-muted">
-                        {format(inTz(m.created_at, tz), 'h:mm a')}
-                        <button className="inline-flex items-center gap-1 font-semibold text-danger" onClick={() => remove(m)}><Trash2 className="h-3.5 w-3.5" />Delete</button>
+                    {m.reply_to_id && !m.deleted_at && <ReplyQuote msg={byId.get(m.reply_to_id)} mine={mine} onJump={() => jumpTo(m.reply_to_id!)} />}
+                    {m.kind === 'poll' && !m.deleted_at ? (
+                      <div className={clsx('w-full', flashId === m.id && 'flash')} onDoubleClick={() => setMenuFor(m.id)}>
+                        <PollCard m={m} votes={votes.filter((v) => v.message_id === m.id)} onVote={(o) => vote(m, o)} />
+                        <button type="button" className="mt-1 px-2 text-xs text-muted" onClick={() => setMenuFor(menuFor === m.id ? null : m.id)}>React or reply</button>
                       </div>
+                    ) : (
+                      <button type="button" onClick={() => tap(m)} aria-label={m.deleted_at ? 'Message deleted' : undefined}
+                        className={clsx('block select-none text-left leading-snug transition active:scale-[.97]', flashId === m.id && 'flash',
+                          big ? 'px-1 text-[44px] leading-tight' : 'text-[15px]',
+                          !big && (m.photo_path ? 'overflow-hidden rounded-[20px]' : 'rounded-[20px] px-3.5 py-2'),
+                          !big && (m.deleted_at ? 'italic text-muted ring-1 ring-line' : mine ? (m.photo_path ? '' : 'bg-accent text-accent-fg') : (m.photo_path ? '' : 'glass')))}>
+                        {m.deleted_at ? 'Message deleted' : m.photo_path ? <ChatPhoto path={m.photo_path} /> : <span className="whitespace-pre-wrap break-words">{m.body}</span>}
+                      </button>
+                    )}
+                    <ReactionChips list={mr} meId={me?.id} mine={mine} onToggle={(e) => react(m, e)} />
+                    {menuFor === m.id && (
+                      <MessageMenu mine={mine} myEmoji={mr.find((r) => r.member_id === me?.id)?.emoji}
+                        onReact={(e) => react(m, e)} onReply={() => startReply(m)} onDelete={() => remove(m)}
+                        canDelete={mine && !m.deleted_at} time={format(inTz(m.created_at, tz), 'h:mm a')} />
+                    )}
+                    {myLast?.id === m.id && seenBy.length > 0 && (
+                      <p className="mt-1 px-1 text-[11px] text-muted">{thread.kind === 'direct' ? 'Seen' : `Seen by ${names(seenBy)}`}</p>
                     )}
                   </div>
                 </div>
               </div>
             )
           })}
+          {typingNow.length > 0 && (
+            <div className="flex items-end gap-2 pt-1" aria-live="polite">
+              <Avatar member={typingNow[0]} size={28} />
+              <span className="glass flex h-9 items-center gap-1 rounded-[20px] px-3.5" aria-label={`${names(typingNow)} typing`}>
+                {[0, 1, 2].map((d) => <span key={d} className="typing-dot h-1.5 w-1.5 rounded-full bg-muted" style={{ animationDelay: `${d * 0.15}s` }} />)}
+              </span>
+            </div>
+          )}
         </div>
       )}
       <div ref={bottom} />
       {viewing && <PhotoViewer path={viewing} onClose={() => setViewing(null)} />}
+      <PollSheet open={polling} onClose={() => setPolling(false)} onSend={sendPoll} />
 
       {/* composer */}
       <div className="safe-bottom fixed inset-x-0 bottom-0 z-40 bg-canvas/85 px-4 pb-3 pt-2 backdrop-blur-xl">
+        {replyTo && (
+          <div className="pop-in mx-auto mb-2 flex max-w-md items-center gap-2 rounded-2xl bg-soft px-3 py-2 text-sm">
+            <Reply className="h-4 w-4 shrink-0 text-muted" />
+            <span className="min-w-0 flex-1 truncate"><span className="font-semibold">Replying to {replyTo.author_member_id === me?.id ? 'yourself' : memberById(replyTo.author_member_id)?.display_name.split(' ')[0]}</span>
+              <span className="text-muted"> · {replyTo.photo_path ? '📷 Photo' : replyTo.kind === 'poll' ? `📊 ${replyTo.body}` : replyTo.body}</span></span>
+            <button type="button" aria-label="Cancel reply" onClick={() => setReplyTo(null)} className="flex h-7 w-7 items-center justify-center rounded-full"><X className="h-4 w-4" /></button>
+          </div>
+        )}
         <form className="mx-auto flex max-w-md items-end gap-2" onSubmit={(e) => { e.preventDefault(); send() }}>
           <button type="button" aria-label="Send a photo" disabled={sending} onClick={() => fileRef.current?.click()}
-            className="glass flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-ink"><ImagePlus className="h-5 w-5" /></button>
-          <textarea rows={1} value={text} onChange={(e) => setText(e.target.value)} placeholder="Message" maxLength={4000} aria-label="Message"
+            className="glass flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-ink transition active:scale-90"><ImagePlus className="h-5 w-5" /></button>
+          <button type="button" aria-label="New poll" disabled={sending} onClick={() => setPolling(true)}
+            className="glass flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-ink transition active:scale-90"><BarChart3 className="h-5 w-5" /></button>
+          <textarea ref={inputRef} rows={1} value={text} onChange={(e) => onType(e.target.value)} placeholder="Message" maxLength={4000} aria-label="Message"
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !('ontouchstart' in window)) { e.preventDefault(); send() } }}
             className="input max-h-32 min-h-11 flex-1 resize-none !rounded-[22px] !py-2.5" style={{ fieldSizing: 'content' } as React.CSSProperties} />
           <button type="submit" aria-label="Send" disabled={sending || !text.trim()}
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-accent text-accent-fg transition disabled:opacity-30">
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-accent text-accent-fg transition active:scale-90 disabled:opacity-30">
             {sending ? <Loader2 className="h-5 w-5 animate-spin" /> : <ArrowUp className="h-5 w-5" strokeWidth={2.5} />}
           </button>
           <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => sendPhoto(e.target.files?.[0])} />

@@ -6,7 +6,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 import { useHH } from '../app/household'
 import { Avatar, Badge, Button, Empty, Field, IconButton, List, ListRow, SectionTitle, Sheet, Spinner, StatusBadge, Tabs } from '../components/ui'
-import { AskWhoPicker, KIND_META, TimePickerSheet, sendAsk, type AskWho } from '../components/tasks'
+import { AskWhoPicker, KIND_META, TimePickerSheet, isLate, sendAsk, useMarkDone, type AskWho } from '../components/tasks'
 import { useOpenChat } from './Chat'
 import { useDeleteTask } from '../components/trash'
 import { supabase } from '../lib/supabase'
@@ -26,6 +26,7 @@ const ACTION_TEXT: Record<string, string> = {
   request_cancelled: 'withdrew the request', help_requested: 'asked everyone for help', help_withdrawn: 'no longer needs help',
   cover_requested: 'asked for cover from', covered: 'is covering this day', cover_declined: 'can’t cover this day',
   owner_changed: 'moved this day to', deleted: 'deleted the task', restored: 'restored the task', took_day: 'is doing this day instead of', overdue: 'Task became overdue', time_changed_and_accepted: 'accepted the suggested time',
+  completed_for: 'marked it done for', skipped: 'turned this day off for', unskipped: 'turned this day back on',
 }
 
 export default function TaskDetailPage() {
@@ -62,6 +63,7 @@ export default function TaskDetailPage() {
   const { data: seriesList } = useSeries(hid)
   const openChat = useOpenChat()
   const del = useDeleteTask()
+  const markDoneFor = useMarkDone()
 
   if (taskQ.isLoading) return <Spinner />
   const t = taskQ.data
@@ -87,6 +89,8 @@ export default function TaskDetailPage() {
   const split = series ? whoLabel(series, memberById) : null
   const openTask = active && !t.assignee_member_id && !myReq
   const markDone = () => { if (confirm('Mark this as already done?')) complete.mutate({ p_task: id }) }
+  // their task, its time has passed: tick it off for them (parents don't always open the app)
+  const canDoneFor = active && !mine && !!assignee?.user_id && !!me?.user_id && isLate(t)
   const end = t.due_at ? new Date(+new Date(t.due_at) + t.duration_min * 60000).toISOString() : null
 
   async function sendComment() {
@@ -287,6 +291,12 @@ export default function TaskDetailPage() {
             </div>
           )
         )}
+        {canDoneFor && (
+          <>
+            <Button size="lg" variant="secondary" className="mt-2.5 w-full" onClick={() => markDoneFor(t)}><CheckCircle2 className="h-5 w-5" />Mark done for {assignee!.display_name.split(' ')[0]}</Button>
+            <p className="mt-2 text-center text-xs text-muted">If {assignee!.display_name.split(' ')[0]} already did it. They’ll be told.</p>
+          </>
+        )}
       </div>
 
       <div className="mt-8"><Tabs value={tab} onChange={setTab} options={[
@@ -364,7 +374,7 @@ export default function TaskDetailPage() {
         <ol className="relative ml-2 mt-5 border-l border-line pl-5">
           {(actQ.data ?? []).map((a) => {
             const who = memberById(a.actor_member_id)
-            const target = a.details?.member as string | undefined
+            const target = (a.details?.member as string | undefined) ?? memberById(a.details?.for_member_id as string | undefined)?.display_name ?? (a.details?.break as string | undefined)
             return (
               <li key={a.id} className="mb-4">
                 <span className="absolute -left-[5px] mt-1.5 h-2.5 w-2.5 rounded-full bg-accent" />

@@ -102,3 +102,18 @@ select.input { @apply appearance-none pr-10; background-image: none; }
 .pulse-soft { animation: pulse-ring 1.6s ease-in-out infinite; }
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { scrollbar-width: none; }
+
+/* chat */
+@keyframes pop-in { 0% { transform: scale(.6); opacity: 0 } 70% { transform: scale(1.08) } 100% { transform: scale(1); opacity: 1 } }
+.pop-in { animation: pop-in .28s cubic-bezier(.2,.8,.2,1) both; }
+@keyframes confetti-fall {
+  0% { transform: translate(0, 0) rotate(0); opacity: 1 }
+  100% { transform: translate(var(--dx), 140px) rotate(var(--rot)); opacity: 0 }
+}
+.confetti-bit { position: absolute; top: 10px; width: 7px; height: 11px; border-radius: 2px;
+  animation: confetti-fall 1.4s cubic-bezier(.25,.6,.4,1) forwards; pointer-events: none; }
+@keyframes flash-ring { 0%, 100% { box-shadow: 0 0 0 0 transparent } 30% { box-shadow: 0 0 0 4px var(--accent) } }
+.flash { animation: flash-ring 1.2s ease-out; border-radius: 22px; }
+@keyframes typing-dot { 0%, 60%, 100% { transform: translateY(0); opacity: .4 } 30% { transform: translateY(-3px); opacity: 1 } }
+.typing-dot { animation: typing-dot 1.2s infinite; }
+@media (prefers-reduced-motion: reduce) { .confetti-bit, .pop-in, .typing-dot { animation: none !important; } .confetti-bit { display: none } }

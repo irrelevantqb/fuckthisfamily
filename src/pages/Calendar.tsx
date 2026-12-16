@@ -1,6 +1,6 @@
 import clsx from 'clsx'
 import { addDays, format, isSameDay, startOfWeek } from 'date-fns'
-import { CalendarPlus, ChevronLeft, ChevronRight, Lock, Plus, Repeat, Trash2 } from 'lucide-react'
+import { CalendarPlus, ChevronLeft, ChevronRight, Lock, Palmtree, Plus, Repeat, Trash2 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { toast } from 'sonner'
@@ -8,7 +8,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useHH } from '../app/household'
 import { Avatar, Badge, Button, Card, Chip, Empty, IconButton, List, PageHeader, SectionTitle, Segmented } from '../components/ui'
 import { BlockSheet, EventSheet, ScheduleSheet } from '../components/calendar'
-import { useBlocks, useBusy, useEvents, useSchedules, useTasks } from '../lib/queries'
+import { useBlocks, useBreaks, useBusy, useEvents, useSchedules, useTasks } from '../lib/queries'
 import { supabase } from '../lib/supabase'
 import { must, showError } from '../lib/errors'
 import { dayBounds, fmtTime, inTz, nowIn } from '../lib/time'
@@ -31,6 +31,7 @@ export default function CalendarPage() {
   const eventsQ = useEvents(hid, range.from, range.to)
   const busyQ = useBusy(hid, range.from, range.to)
   const tasksQ = useTasks(hid)
+  const breaks = useBreaks(hid).data ?? []
 
   const focus = memberFilter
 
@@ -90,7 +91,7 @@ export default function CalendarPage() {
                   <button key={d.toISOString()} onClick={() => setDay(d)} className={clsx('flex min-h-[68px] flex-col items-center justify-center gap-1 rounded-full transition', sel ? 'bg-accent text-accent-fg' : 'hover:bg-soft')}>
                     <span className={clsx('text-[11px] font-medium', !sel && 'text-muted')}>{format(d, 'EEEEE')}</span>
                     <span className={clsx('text-[17px] font-semibold', today && !sel && 'underline decoration-2 underline-offset-4')}>{format(d, 'd')}</span>
-                    <span className="flex h-1 gap-0.5">{Array.from({ length: Math.min(count, 3) }).map((_, i) => <span key={i} className={clsx('h-1 w-1 rounded-full', sel ? 'bg-accent-fg' : 'bg-accent')} />)}</span>
+                    <span className={clsx('flex h-1 gap-0.5', breaks.some((b) => format(d, 'yyyy-MM-dd') >= b.starts_on && format(d, 'yyyy-MM-dd') <= b.ends_on) && 'opacity-40')}>{Array.from({ length: Math.min(count, 3) }).map((_, i) => <span key={i} className={clsx('h-1 w-1 rounded-full', sel ? 'bg-accent-fg' : 'bg-accent')} />)}</span>
                   </button>
                 )
               })}
@@ -104,6 +105,12 @@ export default function CalendarPage() {
           </div>
 
           <h2 className="mb-3 px-1 text-[17px] font-semibold tracking-tight">{format(day, 'EEEE, MMMM d')}</h2>
+          {breaks.filter((b) => format(day, 'yyyy-MM-dd') >= b.starts_on && format(day, 'yyyy-MM-dd') <= b.ends_on).map((b) => (
+            <div key={b.id} className="mb-3 flex items-center gap-2.5 rounded-[20px] bg-soft px-4 py-2.5 text-sm">
+              <Palmtree className="h-4 w-4 shrink-0" /><span className="font-medium">{b.title}</span>
+              <span className="text-muted">· {b.series_ids.length} routine{b.series_ids.length === 1 ? '' : 's'} off</span>
+            </div>
+          ))}
           {dayItems.length === 0 ? (
             <div className="card"><Empty title="Nothing scheduled" action={<Button variant="secondary" onClick={() => setSheet({ kind: 'event' })}><CalendarPlus className="h-4 w-4" />Add event</Button>} /></div>
           ) : (
