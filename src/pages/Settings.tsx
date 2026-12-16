@@ -56,7 +56,7 @@ function Menu() {
       </List>
       <SectionTitle>App</SectionTitle>
       <List>
-        <ListRow to="/settings/notifications" icon={<Bell />} label="Notifications" sub="Push, quiet hours, briefings" />
+        <ListRow to="/settings/notifications" icon={<Bell />} label="Notifications" sub="Push, briefings" />
         <div className="flex min-h-14 items-center gap-3 px-4 py-2.5">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-soft"><Moon className="h-[18px] w-[18px]" /></span>
           <span className="flex-1 font-medium">Appearance</span>
@@ -460,7 +460,7 @@ function Notifications() {
   async function showPreview(kind: string) {
     try { const rows = must(await supabase.rpc('preview_briefing', { p_household: hid, p_kind: kind })) as { title: string; body: string }[]; setPreview(rows[0]) } catch (e) { showError(e) }
   }
-  const prefs = p ?? { member_id: me?.id ?? '', household_id: hid, push_enabled: true, quiet_start: '22:00', quiet_end: '07:00', morning_enabled: true, morning_time: '07:00', evening_enabled: true, evening_time: '20:00', task_reminders: true, dog_reminders: true, escalations: true, chat: true }
+  const prefs = p ?? { member_id: me?.id ?? '', household_id: hid, push_enabled: true, quiet_start: null, quiet_end: null, morning_enabled: true, morning_time: '07:00', evening_enabled: true, evening_time: '20:00', task_reminders: true, dog_reminders: true, escalations: true, chat: true }
 
   return (
     <div>
@@ -492,15 +492,6 @@ function Notifications() {
         <Toggle checked={prefs.escalations} onChange={(v) => save({ ...prefs, escalations: v })} label="Tasks nobody has taken" description="Only when I’m free or was asked" />
         <Toggle checked={prefs.dog_reminders} onChange={(v) => save({ ...prefs, dog_reminders: v })} label="Dog potty reminders" />
         <Toggle checked={prefs.chat ?? true} onChange={(v) => save({ ...prefs, chat: v })} label="Chat messages" description="Family chat and 1-on-1 messages" />
-      </Card>
-
-      <SectionTitle>Quiet hours</SectionTitle>
-      <Card>
-        <p className="muted mb-2 text-sm">No push notifications during this time. They still appear in the app.</p>
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="From"><input type="time" className="input" value={prefs.quiet_start?.slice(0, 5) ?? ''} onChange={(e) => save({ ...prefs, quiet_start: e.target.value || null })} /></Field>
-          <Field label="Until"><input type="time" className="input" value={prefs.quiet_end?.slice(0, 5) ?? ''} onChange={(e) => save({ ...prefs, quiet_end: e.target.value || null })} /></Field>
-        </div>
       </Card>
 
       <SectionTitle>Daily briefings</SectionTitle>

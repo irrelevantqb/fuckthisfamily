@@ -21,7 +21,6 @@ they're in. You can revoke unused links at any time.
 
 ## 4. Turn on notifications
 In the installed app: Settings → Notifications → **Turn on notifications**, then allow.
-Do it on each device you want alerts on. Set quiet hours there too — non-urgent reminders
-wait until quiet hours end. "Send test notification" checks it works.
+Do it on each device you want alerts on. "Send test notification" checks it works.
 
 The bell icon inside the app always shows the same notifications, even if push is off.

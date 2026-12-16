@@ -1266,6 +1266,15 @@ begin
   exception when sqlstate '22023' then raise notice 'ok - D5 end before start is refused';
   end;
 
+  -- Q1 no quiet hours: old saved values are cleared and nothing is held back
+  perform pg_temp.ok(not exists (select 1 from public.notification_preferences where quiet_start is not null or quiet_end is not null),
+    'Q1 nobody has quiet hours');
+  perform pg_temp.as_admin();
+  insert into public.notification_preferences (member_id, household_id) values (dad, h)
+    on conflict (member_id) do update set quiet_start = '00:00', quiet_end = '23:59';
+  perform pg_temp.ok(not internal.in_quiet_hours(dad), 'Q1 even old saved hours no longer hold pushes back');
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a2');
+
   -- K1 only admins can combine people
   begin
     perform public.merge_members(kid, gma, 'adult', 'admin');

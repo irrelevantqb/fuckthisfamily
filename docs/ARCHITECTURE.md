@@ -22,7 +22,7 @@ events and already-accepted tasks for the window and ranks them. It never assign
    (one row per future reminder, unique `dedupe_key`; rows are cancelled when no longer relevant).
 2. `pg_cron` runs `internal.run_minutely()` every minute: processes due rows with
    `FOR UPDATE SKIP LOCKED`, re-checks relevance, picks recipients (available adults first),
-   applies quiet hours and preferences, writes `notifications` (in-app), marks overdue tasks and
+   applies preferences, writes `notifications` (in-app), marks overdue tasks and
    queues briefings. Urgent rows are processed immediately on insert.
 3. If any push is pending, the database calls the `send-push` Edge Function via `pg_net`
    (URL + shared secret from Vault). The function claims a batch, sends Web Push with VAPID, and

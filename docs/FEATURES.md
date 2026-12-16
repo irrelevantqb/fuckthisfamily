@@ -20,7 +20,7 @@
 - **Notifications:** in-app inbox + Web Push. Task requests, accept/decline updates,
   escalation for uncovered tasks at 4h/2h/1h/30m before due (configurable; stops the moment
   someone accepts; never duplicated), pre-task reminders, potty due/overdue, morning briefing
-  and evening preview (plain templates), quiet hours, per-type preferences.
+  and evening preview (plain templates), per-type preferences. Phone notifications go out at any hour (no quiet hours).
 - **Realtime:** every screen updates live when another family member changes something.
 - **PWA:** installable, offline app shell, icons, iOS install guidance.
 - **Design:** phone-first monochrome look, light/dark/auto theme (Settings → Appearance), bottom bar with a + button for quick adds.
