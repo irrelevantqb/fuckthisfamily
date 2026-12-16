@@ -63,6 +63,7 @@
 - **Overnight shifts** work: 10 PM–6 AM ends the next morning.
 - **Change a day**: a day off, or different hours for one date. Every other week stays the same. **Time off** is a one-time block.
 - You edit your own; adults edit kids' (and people without a login); admins edit anyone's. Everyone can view.
+- **Dates**: pick a **first day** and an optional **last day**, e.g. classes Mon–Fri 9–5 from Jan 4 until Mar 19. Items that start later show under **Coming up** and don't count as busy until then; after the last day they drop off by themselves.
 - **Remove** takes an item off right away. One that hasn't started yet is deleted; one that has keeps its past weeks in history. New items start on the family's local date (not the server's).
 - Home shows "At work · until 5 PM" or your next shift. "Ask for help" and suggestions treat the shift as unavailable.
 

@@ -1195,7 +1195,7 @@ end $$;
 -- ---------------------------------------------------------------- schedule removal + combining people
 do $$
 declare h uuid := pg_temp.g('h'); dad uuid := pg_temp.g('dad'); gma uuid := pg_temp.g('gma'); kid uuid := pg_temp.g('kid');
-        tz text; today date; sid uuid; fam uuid; t uuid; gma_user uuid; n_tasks int; n_chat int;
+        tz text; today date; sid uuid; r uuid; fam uuid; t uuid; gma_user uuid; n_tasks int; n_chat int;
 begin
   tz := internal.household_tz(h); today := (now() at time zone tz)::date;
   -- S1 an item added "tomorrow" (evening, UTC already next day) is really gone after Remove
@@ -1215,6 +1215,56 @@ begin
   insert into public.recurring_schedules (household_id, member_id, title, days_of_week, start_time, end_time)
   values (h, dad, 'Work', '{1,2}', '09:00', '17:00') returning id into sid;
   perform pg_temp.ok((select effective_from from public.recurring_schedules where id = sid) = today, 'S3 new items start today (local)');
+  -- D1 classes later: from today+20 to today+90 (last day inclusive → stored as +91)
+  insert into public.recurring_schedules (household_id, member_id, title, days_of_week, start_time, end_time, effective_from, effective_to)
+  values (h, dad, 'Classes', '{0,1,2,3,4,5,6}', '09:00', '17:00', today + 20, today + 91) returning id into sid;
+  perform pg_temp.ok((select effective_from from public.recurring_schedules where id = sid) = today + 20, 'D1 a chosen start date is kept');
+  perform pg_temp.ok(not exists (select 1 from public.schedule_occurrences(h, now(), now() + interval '7 days', dad) where schedule_id = sid)
+    and exists (select 1 from public.schedule_occurrences(h, now() + interval '30 days', now() + interval '31 days', dad) where schedule_id = sid)
+    and not exists (select 1 from public.schedule_occurrences(h, now() + interval '95 days', now() + interval '100 days', dad) where schedule_id = sid),
+    'D1 busy only between the start and end dates');
+  -- D2 editing a future item changes its dates in place
+  perform public.update_recurring_schedule(sid, 'Classes', '{1,2,3,4,5}', '09:00', '17:00', 'unavailable', null, today + 21, today + 97, true);
+  perform pg_temp.ok((select effective_from = today + 21 and effective_to = today + 98 and days_of_week = '{1,2,3,4,5}'
+                      from public.recurring_schedules where id = sid)
+    and (select count(*) from public.recurring_schedules where title = 'Classes') = 1, 'D2 future item edited in place');
+  begin
+    perform public.update_recurring_schedule(sid, 'Classes', '{1}', '09:00', '17:00', 'unavailable', null, today - 1, null, true);
+    raise exception 'FAILED: past start allowed';
+  exception when sqlstate '22023' then raise notice 'ok - D2 a past first day is refused';
+  end;
+  begin
+    perform public.update_recurring_schedule(sid, 'Classes', '{1}', '09:00', '17:00', 'unavailable', null, today + 30, today + 25, true);
+    raise exception 'FAILED: end before start allowed';
+  exception when sqlstate '22023' then raise notice 'ok - D2 last day before first day is refused';
+  end;
+  -- D3 Remove deletes a future item
+  perform public.end_recurring_schedule(sid);
+  perform pg_temp.ok(not exists (select 1 from public.recurring_schedules where id = sid), 'D3 removing a future item deletes it');
+  -- D4 a started item: setting an end date doesn't split it; Remove still ends it today
+  perform pg_temp.as_admin();
+  insert into public.recurring_schedules (household_id, member_id, title, days_of_week, start_time, end_time, effective_from)
+  values (h, dad, 'Shift', '{3}', '07:00', '15:00', today - 10) returning id into sid;
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a2');
+  r := public.update_recurring_schedule(sid, 'Shift', '{3}', '07:00', '15:00', 'unavailable', null, null, today + 30, true);
+  perform pg_temp.ok(r = sid and (select effective_to from public.recurring_schedules where id = sid) = today + 31
+    and (select count(*) from public.recurring_schedules where title = 'Shift') = 1, 'D4 only the end date changed: same row');
+  r := public.update_recurring_schedule(sid, 'Shift', '{3}', '08:00', '16:00', 'unavailable', null, null, today + 30, true);
+  perform pg_temp.ok(r <> sid and (select effective_to from public.recurring_schedules where id = sid) = today
+    and (select effective_to from public.recurring_schedules where id = r) = today + 31, 'D4 new hours from today keep the end date');
+  select id into sid from public.recurring_schedules where replaces_id = sid;
+  perform pg_temp.as_admin();
+  update public.recurring_schedules set effective_from = today - 3 where id = sid;
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a2');
+  perform public.end_recurring_schedule(sid);
+  perform pg_temp.ok((select effective_to from public.recurring_schedules where id = sid) = today, 'D4 Remove ends a started item that had an end date');
+  -- D5 an end before the start is refused on insert
+  begin
+    insert into public.recurring_schedules (household_id, member_id, title, days_of_week, start_time, end_time, effective_from, effective_to)
+    values (h, dad, 'Bad', '{1}', '09:00', '10:00', today + 5, today + 3);
+    raise exception 'FAILED: bad range allowed';
+  exception when sqlstate '22023' then raise notice 'ok - D5 end before start is refused';
+  end;
 
   -- K1 only admins can combine people
   begin

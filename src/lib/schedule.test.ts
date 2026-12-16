@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { nextShift, shiftTimes, weekdaysLabel, weekSegments } from './schedule'
+import { dateRangeLabel, endAfter, lastDay, nextShift, shiftTimes, weekdaysLabel, weekSegments, weeksBetween } from './schedule'
 import type { RecurringSchedule } from './types'
 
 const base: RecurringSchedule = {
@@ -41,5 +41,19 @@ describe('nextShift', () => {
     const n = nextShift([base], [{ id: 'x', schedule_id: 's1', on_date: '2026-12-16', note: null }], 'dad', 'America/Los_Angeles', now)
     expect(n?.now).toBe(false)
     expect(n?.start).toBe('2026-12-17T17:00:00.000Z')
+  })
+})
+
+describe('schedule dates', () => {
+  it('labels a future range with the last day included', () => {
+    expect(dateRangeLabel({ effective_from: '2027-01-05', effective_to: '2027-03-21' }, '2026-12-16')).toBe('Starts Tue, Jan 5 · until Sat, Mar 20')
+    expect(dateRangeLabel({ effective_from: '2026-12-01', effective_to: '2027-03-21' }, '2026-12-16')).toBe('until Sat, Mar 20')
+    expect(dateRangeLabel({ effective_from: '2026-12-01', effective_to: null }, '2026-12-16')).toBe('')
+  })
+  it('converts between the last day and the stored end', () => {
+    expect(endAfter('2027-03-20')).toBe('2027-03-21')
+    expect(lastDay('2027-03-21')).toBe('2027-03-20')
+    expect(lastDay(null)).toBeNull()
+    expect(weeksBetween('2027-01-04', '2027-03-19')).toBe(11)
   })
 })

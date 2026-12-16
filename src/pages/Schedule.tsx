@@ -12,7 +12,7 @@ import { useBlocks, useSchedules } from '../lib/queries'
 import { supabase } from '../lib/supabase'
 import { errorMessage, must } from '../lib/errors'
 import { DAY_NAMES, fmtWhen, inTz, localToIso, nowIn, timeLabel, todayStr } from '../lib/time'
-import { isOvernight, shiftTimes, toMin, weekdaysLabel, weekSegments } from '../lib/schedule'
+import { dateRangeLabel, endAfter, isOvernight, lastDay, shiftTimes, toMin, weekdaysLabel, weeksBetween, weekSegments } from '../lib/schedule'
 import type { AvailabilityState, Member, RecurringSchedule } from '../lib/types'
 
 /** Same rule as the database: yourself; adults for kids and people without a login; admins for anyone. */
@@ -46,9 +46,12 @@ export default function SchedulePage() {
   const [sheet, setSheet] = useState<null | { kind: 'shift'; schedule?: RecurringSchedule | null } | { kind: 'day'; schedule: RecurringSchedule } | { kind: 'block' }>(null)
 
   if (!person) return null
-  const mine = (sched.data?.schedules ?? []).filter((s) => s.member_id === person.id && (!s.effective_to || (s.effective_to > today && s.effective_to > s.effective_from)))
+  const all = (sched.data?.schedules ?? []).filter((s) => s.member_id === person.id && (!s.effective_to || (s.effective_to > today && s.effective_to > s.effective_from)))
     .sort((a, b) => a.start_time.localeCompare(b.start_time))
-  const exceptions = (sched.data?.exceptions ?? []).filter((e) => e.on_date >= today && mine.some((s) => s.id === e.schedule_id))
+  // running now vs starting later (e.g. classes from January)
+  const mine = all.filter((s) => s.effective_from <= today)
+  const later = all.filter((s) => s.effective_from > today).sort((a, b) => a.effective_from.localeCompare(b.effective_from))
+  const exceptions = (sched.data?.exceptions ?? []).filter((e) => e.on_date >= today && all.some((s) => s.id === e.schedule_id))
   const oneOffs = (blocks.data ?? []).filter((b) => b.member_id === person.id && b.ends_at > new Date().toISOString())
   const people = members.filter((m) => canManage(me, isAdmin, m) || m.id === person.id)
   const isMe = person.id === me?.id
@@ -79,28 +82,44 @@ export default function SchedulePage() {
 
       <WeekGrid schedules={mine} color={person.color} />
 
-      <SectionTitle action={editable && mine.length > 0 && <button className="font-semibold text-ink" onClick={() => setSheet({ kind: 'shift' })}>+ Add</button>}>Every week</SectionTitle>
-      {mine.length === 0 ? (
+      <SectionTitle action={editable && all.length > 0 && <button className="font-semibold text-ink" onClick={() => setSheet({ kind: 'shift' })}>+ Add</button>}>Every week</SectionTitle>
+      {all.length === 0 ? (
         <div className="card">
           <Empty icon={<Briefcase />} title={isMe ? 'Add your work or school hours' : 'No weekly schedule yet'}
             action={editable && <Button onClick={() => setSheet({ kind: 'shift' })}><Plus className="h-4 w-4" />Add weekly schedule</Button>}>
             e.g. Work, Mon–Fri, 9 AM–5 PM. Homebase won’t suggest {isMe ? 'you' : 'them'} for tasks during it.
           </Empty>
         </div>
+      ) : mine.length === 0 ? (
+        <p className="card px-4 py-3 text-sm text-muted">Nothing this week.</p>
       ) : (
         <List>
           {mine.map((s) => (
             <ListRow key={s.id}
               icon={<span className="h-3 w-3 rounded-full" style={{ background: person.color }} />}
               label={s.title}
-              sub={`${weekdaysLabel(s.days_of_week)} · ${shiftTimes(s)}${s.state === 'busy' ? ' · reachable' : ''}${s.location ? ` · ${s.location}` : ''}`}
+              sub={rowSub(s, today)}
               onClick={editable ? () => setSheet({ kind: 'shift', schedule: s }) : undefined} />
           ))}
         </List>
       )}
-      {editable && mine.length > 0 && (
+      {later.length > 0 && (
+        <>
+          <SectionTitle>Coming up</SectionTitle>
+          <List>
+            {later.map((s) => (
+              <ListRow key={s.id}
+                icon={<span className="h-3 w-3 rounded-full opacity-50" style={{ background: person.color }} />}
+                label={s.title}
+                sub={rowSub(s, today)}
+                onClick={editable ? () => setSheet({ kind: 'shift', schedule: s }) : undefined} />
+            ))}
+          </List>
+        </>
+      )}
+      {editable && all.length > 0 && (
         <div className="mt-3 grid grid-cols-2 gap-2.5">
-          <Button variant="secondary" onClick={() => setSheet({ kind: 'day', schedule: mine[0] })}>
+          <Button variant="secondary" onClick={() => setSheet({ kind: 'day', schedule: mine[0] ?? all[0] })}>
             Change a day
           </Button>
           <Button variant="secondary" onClick={() => setSheet({ kind: 'block' })}>Time off</Button>
@@ -112,7 +131,7 @@ export default function SchedulePage() {
           <SectionTitle>Changes coming up</SectionTitle>
           <List>
             {exceptions.map((e) => {
-              const s = mine.find((x) => x.id === e.schedule_id)!
+              const s = all.find((x) => x.id === e.schedule_id)!
               return (
                 <ListRow key={e.id} chevron={false} icon={<CalendarOff />}
                   label={`No ${s.title.toLowerCase()} · ${format(new Date(e.on_date + 'T12:00:00'), 'EEE, MMM d')}`}
@@ -131,10 +150,17 @@ export default function SchedulePage() {
       )}
 
       <ShiftSheet open={sheet?.kind === 'shift'} schedule={sheet?.kind === 'shift' ? sheet.schedule : null} memberId={person.id} onClose={() => setSheet(null)} />
-      {sheet?.kind === 'day' && <OneDaySheet schedules={mine} initial={sheet.schedule} memberId={person.id} onClose={() => setSheet(null)} />}
+      {sheet?.kind === 'day' && <OneDaySheet schedules={all} initial={sheet.schedule} memberId={person.id} onClose={() => setSheet(null)} />}
       <BlockSheet open={sheet?.kind === 'block'} memberId={person.id} onClose={() => setSheet(null)} />
     </div>
   )
+}
+
+function rowSub(s: RecurringSchedule, today: string) {
+  const range = dateRangeLabel(s, today)
+  // for items starting later the dates matter most, so they go first (the row truncates)
+  if (s.effective_from > today) return `${range} · ${weekdaysLabel(s.days_of_week)} · ${shiftTimes(s)}`
+  return `${weekdaysLabel(s.days_of_week)} · ${shiftTimes(s)}${s.state === 'busy' ? ' · reachable' : ''}${s.location ? ` · ${s.location}` : ''}${range ? ` · ${range}` : ''}`
 }
 
 /** Mon–Sun columns with the shifts drawn as blocks. */
@@ -178,9 +204,10 @@ function WeekGrid({ schedules, color }: { schedules: RecurringSchedule[]; color:
 }
 
 export function ShiftSheet({ open, onClose, schedule, memberId }: { open: boolean; onClose: () => void; schedule?: RecurringSchedule | null; memberId: string }) {
-  const { hid } = useHH()
+  const { hid, tz } = useHH()
   const invalidate = useInvalidate()
-  const blank = { title: 'Work', days: [1, 2, 3, 4, 5], start: '09:00', end: '17:00', state: 'unavailable' as AvailabilityState, location: '' }
+  const today = todayStr(tz)
+  const blank = { title: 'Work', days: [1, 2, 3, 4, 5], start: '09:00', end: '17:00', state: 'unavailable' as AvailabilityState, location: '', from: today, until: '', noEnd: true }
   const [f, setF] = useState(blank)
   const [busy, setBusy] = useState(false)
   useEffect(() => {
@@ -188,24 +215,30 @@ export function ShiftSheet({ open, onClose, schedule, memberId }: { open: boolea
     setF(schedule ? {
       title: schedule.title, days: schedule.days_of_week, start: schedule.start_time.slice(0, 5), end: schedule.end_time.slice(0, 5),
       state: schedule.state === 'available' ? 'unavailable' : schedule.state, location: schedule.location ?? '',
+      from: schedule.effective_from, until: lastDay(schedule.effective_to) ?? '', noEnd: !schedule.effective_to,
     } : blank)
   }, [open, schedule?.id]) // eslint-disable-line react-hooks/exhaustive-deps
   const overnight = f.start && f.end && isOvernight({ start_time: f.start, end_time: f.end })
   const same = f.start === f.end
   const hours = overnight ? (1440 - toMin(f.start) + toMin(f.end)) / 60 : (toMin(f.end) - toMin(f.start)) / 60
+  // an item that has started keeps its first day; changes to it apply from today
+  const started = !!schedule && schedule.effective_from < today
+  const badDates = (!started && f.from < today) || (!f.noEnd && (!f.until || f.until < (started ? today : f.from)))
   const toggleDay = (d: number) => setF({ ...f, days: f.days.includes(d) ? f.days.filter((x) => x !== d) : [...f.days, d].sort() })
 
   async function save() {
     if (!f.days.length) { toast.error('Pick at least one day.'); return }
     if (same) { toast.error('Start and end can’t be the same time.'); return }
+    if (badDates) { toast.error('Check the dates: the last day can’t be before the first.'); return }
+    const until = f.noEnd ? null : f.until
     setBusy(true)
     try {
       if (schedule) {
-        must(await supabase.rpc('update_recurring_schedule', { p_schedule: schedule.id, p_title: f.title.trim(), p_days: f.days, p_start: f.start, p_end: f.end, p_state: f.state, p_location: f.location || null }))
-        toast.success('Saved — applies from today')
+        must(await supabase.rpc('update_recurring_schedule', { p_schedule: schedule.id, p_title: f.title.trim(), p_days: f.days, p_start: f.start, p_end: f.end, p_state: f.state, p_location: f.location || null, p_from: started ? null : f.from, p_until: until, p_dates: true }))
+        toast.success(started ? 'Saved — applies from today' : 'Saved')
       } else {
-        must(await supabase.from('recurring_schedules').insert({ household_id: hid, member_id: memberId, title: f.title.trim(), days_of_week: f.days, start_time: f.start, end_time: f.end, state: f.state, location: f.location || null }).select())
-        toast.success('Added to the weekly schedule')
+        must(await supabase.from('recurring_schedules').insert({ household_id: hid, member_id: memberId, title: f.title.trim(), days_of_week: f.days, start_time: f.start, end_time: f.end, state: f.state, location: f.location || null, effective_from: f.from, effective_to: until ? endAfter(until) : null }).select())
+        toast.success(f.from > today ? `Added — starts ${format(new Date(f.from + 'T12:00:00'), 'MMM d')}` : 'Added to the weekly schedule')
       }
       invalidate(); onClose()
     } catch (e) { toast.error(errorMessage(e)) } finally { setBusy(false) }
@@ -221,7 +254,7 @@ export function ShiftSheet({ open, onClose, schedule, memberId }: { open: boolea
     <Sheet open={open} onClose={onClose} title={schedule ? 'Edit weekly schedule' : 'Add weekly schedule'} footer={
       <div className="flex gap-2">
         {schedule && <Button variant="danger" onClick={end} disabled={busy}>Remove</Button>}
-        <Button className="flex-1" size="lg" onClick={save} loading={busy} disabled={!f.title.trim() || !f.days.length || same}>Save</Button>
+        <Button className="flex-1" size="lg" onClick={save} loading={busy} disabled={!f.title.trim() || !f.days.length || same || badDates}>Save</Button>
       </div>
     }>
       <div className="-mx-1 mb-3 flex gap-2 overflow-x-auto px-1 pb-1">
@@ -243,16 +276,42 @@ export function ShiftSheet({ open, onClose, schedule, memberId }: { open: boolea
         ))}
       </div>
       <div className="grid grid-cols-2 gap-3">
-        <Field label="Starts"><input type="time" className="input" value={f.start} onChange={(e) => setF({ ...f, start: e.target.value })} /></Field>
-        <Field label="Ends"><input type="time" className="input" value={f.end} onChange={(e) => setF({ ...f, end: e.target.value })} /></Field>
+        <Field label="Start time"><input type="time" className="input" value={f.start} onChange={(e) => setF({ ...f, start: e.target.value })} /></Field>
+        <Field label="End time"><input type="time" className="input" value={f.end} onChange={(e) => setF({ ...f, end: e.target.value })} /></Field>
       </div>
       {!same && <p className="-mt-2 mb-4 px-1 text-sm text-muted">{overnight ? `Overnight · ends the next morning · ${hours}h` : `${hours}h`}</p>}
+      <span className="label">When</span>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="First day">
+          {started
+            ? <div className="input flex items-center text-muted">Started {format(new Date(f.from + 'T12:00:00'), 'MMM d')}</div>
+            : <input type="date" className="input" min={today} value={f.from}
+                onChange={(e) => setF({ ...f, from: e.target.value, until: f.until && f.until < e.target.value ? e.target.value : f.until })} />}
+        </Field>
+        <Field label="Last day">
+          {f.noEnd
+            ? <button type="button" className="input text-left text-muted" onClick={() => setF({ ...f, noEnd: false, until: f.until || f.from })}>No end date</button>
+            : <input type="date" className="input" min={started ? today : f.from} value={f.until} onChange={(e) => setF({ ...f, until: e.target.value })} />}
+        </Field>
+      </div>
+      <label className="-mt-2 mb-2 flex items-center gap-2 px-1 text-sm">
+        <input type="checkbox" checked={f.noEnd} onChange={(e) => setF({ ...f, noEnd: e.target.checked, until: e.target.checked ? '' : (f.until || f.from) })} />
+        Keeps going (no end date)
+      </label>
+      {!badDates && (
+        <p className="mb-4 px-1 text-sm text-muted">
+          {weekdaysLabel(f.days.length ? f.days : [1])}
+          {f.noEnd
+            ? (f.from > today ? ` · from ${format(new Date(f.from + 'T12:00:00'), 'EEE, MMM d')}` : ' · every week from now on')
+            : ` · ${format(new Date((started ? today : f.from) + 'T12:00:00'), 'MMM d')} – ${format(new Date(f.until + 'T12:00:00'), 'MMM d')} (${weeksBetween(started ? today : f.from, f.until)} week${weeksBetween(started ? today : f.from, f.until) === 1 ? '' : 's'})`}
+        </p>
+      )}
       <Field label="During this I’m">
         <Segmented value={f.state} onChange={(v) => setF({ ...f, state: v })}
           options={[{ value: 'unavailable', label: 'Can’t help' }, { value: 'busy', label: 'Busy, reachable' }]} />
       </Field>
       <Field label="Where (optional)"><input className="input" value={f.location} onChange={(e) => setF({ ...f, location: e.target.value })} placeholder="Office, school…" /></Field>
-      {schedule && <p className="text-xs text-muted">Changes apply from today. Earlier weeks keep the old times.</p>}
+      {started && <p className="text-xs text-muted">Changes to days or hours apply from today. Earlier weeks keep the old times.</p>}
     </Sheet>
   )
 }

@@ -27,6 +27,26 @@ export function shiftTimes(s: Pick<RecurringSchedule, 'start_time' | 'end_time'>
   return `${timeLabel(s.start_time)}–${timeLabel(s.end_time)}${isOvernight(s) ? ' (next day)' : ''}`
 }
 
+const day = (d: string) => new Date(d + 'T12:00:00')
+/** Last day included, from the stored exclusive end ("2027-03-21" → "2027-03-20"). */
+export const lastDay = (effectiveTo: string | null) => effectiveTo ? format(addDays(day(effectiveTo), -1), 'yyyy-MM-dd') : null
+/** The end column is exclusive: the day after the chosen last day. */
+export const endAfter = (last: string) => format(addDays(day(last), 1), 'yyyy-MM-dd')
+
+/** "Starts Mon, Jan 5 · until Fri, Mar 20", "until Fri, Mar 20", or "" for an item running now with no end. */
+export function dateRangeLabel(s: Pick<RecurringSchedule, 'effective_from' | 'effective_to'>, today: string) {
+  const parts: string[] = []
+  if (s.effective_from > today) parts.push(`Starts ${format(day(s.effective_from), 'EEE, MMM d')}`)
+  const last = lastDay(s.effective_to)
+  if (last) parts.push(`until ${format(day(last), 'EEE, MMM d')}`)
+  return parts.join(' · ')
+}
+
+/** Whole weeks between two dates (inclusive), at least 1. */
+export function weeksBetween(from: string, last: string) {
+  return Math.max(1, Math.round((+day(last) - +day(from)) / 86400000 / 7))
+}
+
 export function activeOn(s: RecurringSchedule, date: string) {
   return s.effective_from <= date && (!s.effective_to || s.effective_to > date)
 }

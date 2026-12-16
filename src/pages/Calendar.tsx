@@ -14,7 +14,7 @@ import { must, showError } from '../lib/errors'
 import { dayBounds, fmtTime, inTz, nowIn } from '../lib/time'
 import type { CalendarEvent, RecurringSchedule } from '../lib/types'
 import { repeatLabel, upcomingOccurrences } from '../lib/recurrence'
-import { shiftTimes, weekdaysLabel } from '../lib/schedule'
+import { dateRangeLabel, shiftTimes, weekdaysLabel } from '../lib/schedule'
 
 type Item = { key: string; start: string; end?: string; title: string; memberId?: string | null; kind: 'event' | 'task' | 'schedule' | 'block' | 'busy'; event?: CalendarEvent; taskId?: string; state?: string; allDay?: boolean; status?: string; repeat?: string | null; upcoming?: boolean }
 
@@ -204,7 +204,7 @@ function AvailabilityTab({ onAddBlock, onEditSchedule }: { onAddBlock: () => voi
                     <div className="flex items-center gap-2">
                       <div className="min-w-0 flex-1">
                         <div className="font-semibold">{s.title} <Badge tone={s.state === 'available' ? 'green' : s.state === 'busy' ? 'amber' : 'red'}>{s.state}</Badge></div>
-                        <div className="muted text-sm">{weekdaysLabel(s.days_of_week)} · {shiftTimes(s)}{s.effective_from > today && ` · starts ${s.effective_from}`}</div>
+                        <div className="muted text-sm">{weekdaysLabel(s.days_of_week)} · {shiftTimes(s)}{dateRangeLabel(s, today) && ` · ${dateRangeLabel(s, today)}`}</div>
                       </div>
                       {canManage(m.id) && <>
                         <Button size="sm" variant="ghost" onClick={() => skipDate(s)}>Skip a day</Button>
