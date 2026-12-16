@@ -1192,6 +1192,66 @@ begin
   perform pg_temp.as_admin();
 end $$;
 
+-- ---------------------------------------------------------------- schedule removal + combining people
+do $$
+declare h uuid := pg_temp.g('h'); dad uuid := pg_temp.g('dad'); gma uuid := pg_temp.g('gma'); kid uuid := pg_temp.g('kid');
+        tz text; today date; sid uuid; fam uuid; t uuid; gma_user uuid; n_tasks int; n_chat int;
+begin
+  tz := internal.household_tz(h); today := (now() at time zone tz)::date;
+  -- S1 an item added "tomorrow" (evening, UTC already next day) is really gone after Remove
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a2');
+  insert into public.recurring_schedules (household_id, member_id, title, days_of_week, start_time, end_time, effective_from)
+  values (h, dad, 'School', '{2,4}', '08:00', '15:00', today + 1) returning id into sid;
+  perform public.end_recurring_schedule(sid);
+  perform pg_temp.ok(not exists (select 1 from public.recurring_schedules where id = sid), 'S1 removing a not-yet-started item deletes it');
+  -- S2 a started item ends today and keeps its history
+  perform pg_temp.as_admin();
+  insert into public.recurring_schedules (household_id, member_id, title, days_of_week, start_time, end_time, effective_from)
+  values (h, dad, 'Gym', '{1}', '18:00', '19:00', today - 14) returning id into sid;
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a2');
+  perform public.end_recurring_schedule(sid);
+  perform pg_temp.ok((select effective_to from public.recurring_schedules where id = sid) = today, 'S2 a started item ends today');
+  -- S3 new items start on the local date
+  insert into public.recurring_schedules (household_id, member_id, title, days_of_week, start_time, end_time)
+  values (h, dad, 'Work', '{1,2}', '09:00', '17:00') returning id into sid;
+  perform pg_temp.ok((select effective_from from public.recurring_schedules where id = sid) = today, 'S3 new items start today (local)');
+
+  -- K1 only admins can combine people
+  begin
+    perform public.merge_members(kid, gma, 'adult', 'admin');
+    raise exception 'FAILED: K1 non-admin combined people';
+  exception when insufficient_privilege then null;
+  end;
+  perform pg_temp.ok(true, 'K1 non-admins can''t combine people');
+  -- K2 Grandma's login and everything of hers moves to the kid profile
+  perform pg_temp.as_admin();
+  select user_id into gma_user from public.household_members where id = gma;
+  t := gen_random_uuid();
+  insert into public.tasks (id, household_id, title, status, assignee_member_id, created_by_member_id, due_at)
+  values (t, h, 'Fold laundry', 'accepted', gma, gma, now() + interval '1 day');
+  insert into public.recurring_schedules (household_id, member_id, title, days_of_week, start_time, end_time)
+  values (h, gma, 'Choir', '{5}', '17:00', '18:00');
+  select id into fam from public.chat_threads where household_id = h and kind = 'family';
+  n_tasks := (select count(*) from public.tasks where assignee_member_id = gma);
+  n_chat := (select count(*) from public.chat_messages where author_member_id = gma);
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
+  perform public.merge_members(kid, gma, 'adult', 'admin');
+  perform pg_temp.as_admin();
+  perform pg_temp.ok(not exists (select 1 from public.household_members where id = gma), 'K2 the extra profile is gone');
+  perform pg_temp.ok((select user_id = gma_user and kind = 'adult' and role = 'admin' from public.household_members where id = kid),
+                     'K2 the kept person has the login and the chosen role');
+  perform pg_temp.ok((select count(*) from public.tasks where assignee_member_id = kid) >= n_tasks
+                     and (select assignee_member_id from public.tasks where id = t) = kid, 'K2 tasks moved');
+  perform pg_temp.ok(exists (select 1 from public.recurring_schedules where member_id = kid and title = 'Choir'), 'K2 schedule moved');
+  perform pg_temp.ok((select count(*) from public.chat_messages where author_member_id = kid) = n_chat
+                     and exists (select 1 from public.chat_members where thread_id = fam and member_id = kid), 'K2 chat moved, still in the family chat');
+  perform pg_temp.ok((select count(*) from public.chat_members where thread_id = fam and member_id = kid) = 1, 'K2 no duplicate chat membership');
+  -- K3 the login now works as the kept person
+  perform pg_temp.as_user(gma_user);
+  perform pg_temp.ok((select id from public.household_members where household_id = h and user_id = auth.uid()) = kid, 'K3 signing in lands on the kept profile');
+  perform pg_temp.as_admin();
+end $$;
+
 -- demo household is labelled and separate
 do $$
 declare d uuid;

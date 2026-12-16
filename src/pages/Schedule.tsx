@@ -46,7 +46,7 @@ export default function SchedulePage() {
   const [sheet, setSheet] = useState<null | { kind: 'shift'; schedule?: RecurringSchedule | null } | { kind: 'day'; schedule: RecurringSchedule } | { kind: 'block' }>(null)
 
   if (!person) return null
-  const mine = (sched.data?.schedules ?? []).filter((s) => s.member_id === person.id && (!s.effective_to || s.effective_to > today))
+  const mine = (sched.data?.schedules ?? []).filter((s) => s.member_id === person.id && (!s.effective_to || (s.effective_to > today && s.effective_to > s.effective_from)))
     .sort((a, b) => a.start_time.localeCompare(b.start_time))
   const exceptions = (sched.data?.exceptions ?? []).filter((e) => e.on_date >= today && mine.some((s) => s.id === e.schedule_id))
   const oneOffs = (blocks.data ?? []).filter((b) => b.member_id === person.id && b.ends_at > new Date().toISOString())

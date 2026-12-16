@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Bell, Briefcase, CalendarClock, Check, ChevronRight, Copy, Home, Link2, LogOut, MessageCircle, Moon, Shield, Smartphone, Trash2, UserPlus, UserRound, Users } from 'lucide-react'
+import { Bell, Briefcase, CalendarClock, Check, ChevronRight, Copy, Home, Link2, LogOut, Merge, MessageCircle, Moon, Shield, Smartphone, Trash2, UserPlus, UserRound, Users } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link, Route, Routes, useNavigate } from 'react-router'
 import { toast } from 'sonner'
@@ -135,6 +135,7 @@ function Family() {
     try { must(await supabase.from('household_members').update({ role }).eq('id', m.id).select()); qc.invalidateQueries({ queryKey: ['members'] }); toast.success('Role updated') } catch (e) { showError(e) }
   }
   const openChat = useOpenChat()
+  const [combining, setCombining] = useState(false)
   const openInvites = (invites.data ?? []).filter((i) => !i.revoked_at && !i.accepted_at && i.expires_at > new Date().toISOString())
 
   return (
@@ -207,10 +208,79 @@ function Family() {
         </>
       )}
 
+      {isAdmin && members.length > 1 && (
+        <>
+          <SectionTitle>Same person twice?</SectionTitle>
+          <button type="button" onClick={() => setCombining(true)} className="card flex w-full items-center gap-3 !p-4 text-left">
+            <Merge className="h-5 w-5 shrink-0" />
+            <span className="min-w-0 flex-1"><span className="block font-semibold">Combine two people</span>
+              <span className="block text-sm text-muted">E.g. a kid you added before they had their own login. Their tasks, schedule and chats move to one person.</span></span>
+            <ChevronRight className="h-4 w-4 text-muted" />
+          </button>
+        </>
+      )}
+      <CombineSheet open={combining} onClose={() => setCombining(false)} />
       <MemberSheet open={sheet?.kind === 'member'} member={sheet?.kind === 'member' ? sheet.member : null} childOnly={sheet?.kind === 'member' && sheet.childOnly} onClose={() => setSheet(null)} />
       <InviteSheet open={sheet?.kind === 'invite'} member={sheet?.kind === 'invite' ? sheet.member : undefined} onClose={() => { setSheet(null); qc.invalidateQueries({ queryKey: ['invites'] }) }} />
       {sheet?.kind === 'pet' && <PetSheet open pet={sheet.pet} onClose={() => setSheet(null)} />}
     </div>
+  )
+}
+
+/** Combine two people: one keeps their name; the login, tasks, schedule and chats of the other move to them. */
+function CombineSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { members, me } = useHH()
+  const qc = useQueryClient()
+  const [keep, setKeep] = useState('')
+  const [other, setOther] = useState('')
+  const [kind, setKind] = useState<'admin' | 'adult' | 'child'>('adult')
+  const [busy, setBusy] = useState(false)
+  useEffect(() => { if (open) { setKeep(''); setOther('') } }, [open])
+  const k = members.find((m) => m.id === keep), o = members.find((m) => m.id === other)
+  useEffect(() => {
+    if (!k || !o) return
+    setKind(k.role === 'admin' || o.role === 'admin' ? 'admin' : (o.user_id ? o : k).kind === 'child' && k.kind === 'child' ? 'child' : 'adult')
+  }, [keep, other]) // eslint-disable-line react-hooks/exhaustive-deps
+  const bothLogins = !!k?.user_id && !!o?.user_id
+  const removingMe = o?.id === me?.id
+  async function go() {
+    if (!k || !o) return
+    if (!confirm(`${k.display_name} keeps their name. ${o.display_name}${o.user_id ? '’s login,' : '’s'} tasks, schedule and messages move to ${k.display_name}, and ${o.display_name} is removed. This can’t be undone.`)) return
+    setBusy(true)
+    try {
+      must(await supabase.rpc('merge_members', { p_keep: k.id, p_remove: o.id, p_kind: kind === 'child' ? 'child' : 'adult', p_role: kind }))
+      qc.invalidateQueries(); toast.success(`Combined — everything is now under ${k.display_name}`); onClose()
+    } catch (e) { toast.error(errorMessage(e)) } finally { setBusy(false) }
+  }
+  const pick = (value: string, set: (v: string) => void, exclude: string, label: string) => (
+    <Field label={label}>
+      <select className="input" value={value} onChange={(e) => set(e.target.value)} aria-label={label}>
+        <option value="">Choose…</option>
+        {members.filter((m) => m.id !== exclude).map((m) => <option key={m.id} value={m.id}>{m.display_name}{m.user_id ? ' (has a login)' : ''}</option>)}
+      </select>
+    </Field>
+  )
+  return (
+    <Sheet open={open} onClose={onClose} title="Combine two people" footer={
+      <Button size="lg" className="w-full" onClick={go} loading={busy} disabled={!k || !o || bothLogins || removingMe}>Combine</Button>}>
+      {pick(keep, setKeep, other, 'Keep this person (and their name)')}
+      {pick(other, setOther, keep, 'Fold this one into them')}
+      {bothLogins && <p className="mb-3 px-1 text-sm text-danger">Both have their own login. Only one login can stay, so remove one person instead.</p>}
+      {removingMe && <p className="mb-3 px-1 text-sm text-danger">You can’t fold yourself away — pick yourself on top instead.</p>}
+      {k && o && !bothLogins && !removingMe && (
+        <>
+          <div className="mb-4" role="group" aria-label="They are">
+            <span className="label">They are</span>
+            <div className="flex flex-wrap gap-2">
+              {([['admin', 'Grown-up, admin'], ['adult', 'Grown-up'], ['child', 'Kid']] as const).map(([v, l]) => (
+                <button key={v} type="button" aria-pressed={kind === v} onClick={() => setKind(v)} className={`rounded-full px-4 py-2 text-sm font-semibold ring-1 ${kind === v ? 'bg-accent text-accent-fg ring-accent' : 'ring-line'}`}>{l}</button>
+              ))}
+            </div>
+          </div>
+          <p className="px-1 text-sm text-muted">{o.display_name}{o.user_id ? ' signs in as ' + k.display_name + ' from now on' : ' disappears from the list'}; everything for, by or assigned to {o.display_name} moves to {k.display_name}.</p>
+        </>
+      )}
+    </Sheet>
   )
 }
 

@@ -206,14 +206,14 @@ export default function RoutinePage() {
         </List>
       )}
 
-      {(s.location || pet || related || s.description) && (
+      {(s.location || pet || related || s.description || s.notes) && (
         <>
           <SectionTitle>Details</SectionTitle>
           <List>
             {s.location && <ListRow icon={<MapPin />} label={s.location} sub="Location" />}
             {(related || pet) && <ListRow icon={<UserRound />} label={related?.display_name ?? pet?.name} sub="For" />}
           </List>
-          {s.description && <p className="mt-4 whitespace-pre-line px-1 text-[15px] leading-relaxed">{s.description}</p>}
+          {(s.notes || s.description) && <p className="mt-4 whitespace-pre-line px-1 text-[15px] leading-relaxed">{[s.notes, s.description].filter(Boolean).join('\n\n')}</p>}
         </>
       )}
 

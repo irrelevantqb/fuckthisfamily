@@ -315,8 +315,8 @@ export default function TaskDetailPage() {
           </List>
           {(t.description || t.notes) && (
             <div className="mt-4 px-1 text-[15px] leading-relaxed">
-              {t.description && <p className="whitespace-pre-line">{t.description}</p>}
-              {t.notes && <p className="mt-2 whitespace-pre-line text-muted">{t.notes}</p>}
+              <p className="mb-1 text-sm font-medium text-muted">Notes</p>
+              <p className="whitespace-pre-line">{[t.notes, t.description].filter(Boolean).join('\n\n')}</p>
             </div>
           )}
           {t.checklist.length > 0 && (
@@ -459,19 +459,20 @@ function EditSheet({ open, onClose, task }: { open: boolean; onClose: () => void
   const { tz } = useHH()
   const qc = useQueryClient()
   const p = isoToLocalParts(task.due_at, tz)
-  const [f, setF] = useState({ title: task.title, description: task.description ?? '', date: p.date, time: p.time, duration: task.duration_min, location: task.location ?? '', priority: task.priority, notes: task.notes ?? '' })
+  const oldNotes = [task.notes, task.description].filter(Boolean).join('\n\n')
+  const [f, setF] = useState({ title: task.title, description: task.description ?? '', date: p.date, time: p.time, duration: task.duration_min, location: task.location ?? '', priority: task.priority, notes: oldNotes })
   const [busy, setBusy] = useState(false)
   async function save() {
     setBusy(true)
     const patch: Record<string, unknown> = {}
     if (f.title !== task.title) patch.title = f.title
-    if (f.description !== (task.description ?? '')) patch.description = f.description || null
+    // one Notes box: older tasks may have had a separate "Details"; saving folds it into notes
     const due = f.date && f.time ? localToIso(f.date, f.time, tz) : null
     if ((due ?? null) !== (task.due_at ? new Date(task.due_at).toISOString() : null)) patch.due_at = due
     if (f.duration !== task.duration_min) patch.duration_min = f.duration
     if (f.location !== (task.location ?? '')) patch.location = f.location || null
     if (f.priority !== task.priority) patch.priority = f.priority
-    if (f.notes !== (task.notes ?? '')) patch.notes = f.notes || null
+    if (f.notes !== oldNotes) { patch.notes = f.notes || null; if (task.description) patch.description = null }
     try {
       if (Object.keys(patch).length) must(await supabase.rpc('update_task', { p_task: task.id, p_expected_version: task.version, p_patch: patch }))
       ;['task', 'tasks', 'activity', 'busy'].forEach((k) => qc.invalidateQueries({ queryKey: [k] }))
@@ -495,8 +496,7 @@ function EditSheet({ open, onClose, task }: { open: boolean; onClose: () => void
         </Field>
       </div>
       <Field label="Location"><input className="input" value={f.location} onChange={(e) => setF({ ...f, location: e.target.value })} /></Field>
-      <Field label="Details"><textarea className="input min-h-20" value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} /></Field>
-      <Field label="Notes"><input className="input" value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></Field>
+      <Field label="Notes"><textarea className="input min-h-20" placeholder="Anything the person doing it should know" value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></Field>
       <p className="muted text-xs">If someone else saves first, you’ll be asked to reload so nobody’s changes are lost.</p>
     </Sheet>
   )

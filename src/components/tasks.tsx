@@ -349,9 +349,8 @@ export function TaskFormSheet({ open, onClose, initial }: { open: boolean; onClo
           <Field label="Priority">
             <div className="flex gap-2">{(['low', 'normal', 'high', 'urgent'] as Priority[]).map((p) => <Chip key={p} active={d.priority === p} onClick={() => set('priority', p)}>{p[0].toUpperCase() + p.slice(1)}</Chip>)}</div>
           </Field>
-          <Field label="Details"><textarea className="input min-h-20" value={d.description} onChange={(e) => set('description', e.target.value)} /></Field>
           <Field label="Checklist" hint="One item per line"><textarea className="input min-h-20" placeholder={'Milk\nEggs'} value={d.checklist} onChange={(e) => set('checklist', e.target.value)} /></Field>
-          <Field label="Notes"><input className="input" value={d.notes} onChange={(e) => set('notes', e.target.value)} /></Field>
+          <Field label="Notes"><textarea className="input min-h-20" placeholder="Anything the person doing it should know" value={d.notes} onChange={(e) => set('notes', e.target.value)} /></Field>
           <Field label="Remind the person responsible">
             <div className="flex flex-wrap gap-2">{[0, 5, 15, 30, 60, 1440].map((m) => (
               <Chip key={m} active={d.reminders.includes(m)} onClick={() => set('reminders', d.reminders.includes(m) ? d.reminders.filter((x) => x !== m) : [...d.reminders, m])}>

@@ -63,6 +63,7 @@
 - **Overnight shifts** work: 10 PM–6 AM ends the next morning.
 - **Change a day**: a day off, or different hours for one date. Every other week stays the same. **Time off** is a one-time block.
 - You edit your own; adults edit kids' (and people without a login); admins edit anyone's. Everyone can view.
+- **Remove** takes an item off right away. One that hasn't started yet is deleted; one that has keeps its past weeks in history. New items start on the family's local date (not the server's).
 - Home shows "At work · until 5 PM" or your next shift. "Ask for help" and suggestions treat the shift as unavailable.
 
 ## "Did you finish?" check-ins
@@ -133,3 +134,17 @@
   red dot or a push.
 - Tap a message to react (❤️😂👍😮😢🙏) or reply; double-tap for ❤️; swipe right to reply.
 - 📊 polls with live results, "Mom is typing…", "Seen by …", and emoji-only messages show big.
+
+## Tasks: one Notes box
+- Tasks and routines have a single **Notes** box (the separate "Details" box is gone). Older
+  details, if any, show inside Notes.
+
+## Combine two people (Settings → Family → "Combine two people", admins)
+- For when one person ended up in the list twice (for example a login account and a profile
+  added before they joined).
+- Pick who to **keep** (their name stays) and who to **fold into them**, and whether they're a
+  grown-up admin, grown-up, or kid.
+- Everything for, by or assigned to the folded person moves over: tasks, routines, asks, schedule,
+  chats, reactions, notifications, phone notifications and Google Calendar. Their login now signs
+  in as the kept person.
+- Two people who both have their own login can't be combined, and you can't fold yourself away.
