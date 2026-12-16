@@ -39,6 +39,21 @@ SMTP (Supabase → Authentication → Emails → SMTP; e.g. Resend, Postmark), s
 `auth.email.enable_confirmations` to `true` in `config.jsonc`, and run `supabase config push`.
 Password reset and "Email link" sign-in also need SMTP to reach family members.
 
+## Google Calendar and Ask AI
+One Google Cloud project covers both. Until the secrets are added, the app shows "Not set up yet".
+1. https://console.cloud.google.com/projectcreate → new project "Homebase".
+2. https://console.cloud.google.com/apis/library/calendar-json.googleapis.com → Enable.
+3. https://console.cloud.google.com/auth/overview → Get started: app name Homebase, your email,
+   Audience **External**. Then **Data access → Add scopes**: `.../auth/calendar.readonly` and
+   `.../auth/calendar.app.created` (plus `openid`, `email`). Then **Audience → Publish app**
+   ("In production"); in Testing mode Google signs people out after 7 days. The family will see
+   Google's "unverified app" screen once: Advanced → Go to Homebase.
+4. https://console.cloud.google.com/auth/clients → Create client → Web application. Authorized
+   redirect URI: `https://<project-ref>.supabase.co/functions/v1/google-calendar`.
+5. https://aistudio.google.com/apikey → Create API key in the same project (free tier, no billing).
+6. Supabase → Edge Functions → Secrets: add `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`,
+   `GEMINI_API_KEY`. No redeploy needed.
+
 ## Deploying the frontend (Vercel)
 Framework preset: Vite. Build `npm run build`, output `dist`. Add the three `VITE_*` variables.
 `vercel.json` sends all app routes (e.g. `/join/<token>`) to `index.html` and keeps the

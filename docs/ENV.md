@@ -16,7 +16,9 @@ Rule of thumb: **only public values go in the frontend.** Anything secret lives 
 | `CRON_SECRET` | Shared secret the database sends in `x-cron-secret` when it pokes `send-push`. Any long random string. |
 | `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | Web Push key pair. Generate with `npx web-push generate-vapid-keys`. |
 | `VAPID_SUBJECT` | `mailto:` address push services can contact (e.g. `mailto:you@example.com`). |
-| `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | Provided automatically by Supabase to every function — do not set. |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Google OAuth client (Web application) for Connect Google Calendar. See docs/SETUP.md. |
+| `GEMINI_API_KEY` | Google AI Studio key for Ask AI (free tier). Optional `GEMINI_MODEL` overrides the model (default `gemini-flash-lite-latest`). |
+| `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` | Provided automatically by Supabase to every function — do not set. |
 
 ## Database Vault secrets (SQL editor, once per project)
 The minutely cron job reads these to call the function:

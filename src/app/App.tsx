@@ -15,11 +15,11 @@ import RoutinePage from '../pages/Routine'
 import DogPage from '../pages/Dog'
 import SettingsPage from '../pages/Settings'
 import NotificationsPage from '../pages/Notifications'
-import ComingSoon from '../pages/ComingSoon'
 import SchedulePage from '../pages/Schedule'
 import CheckInPage from '../pages/CheckIn'
 import ChatListPage, { ChatThreadPage } from '../pages/Chat'
 import TrashPage from '../pages/Trash'
+import AskPage from '../pages/Ask'
 
 export default function App() {
   const { session, authLoading, households, householdsLoading, household } = useHousehold()
@@ -52,7 +52,7 @@ export default function App() {
         <Route path="tasks/:id" element={<TaskDetailPage />} />
         <Route path="routines/:id" element={<RoutinePage />} />
         <Route path="dog" element={<DogPage />} />
-        <Route path="ai" element={<ComingSoon kind="ai" />} />
+        <Route path="ai" element={<AskPage />} />
         <Route path="chat" element={<ChatListPage />} />
         <Route path="chat/:threadId" element={<ChatThreadPage />} />
         <Route path="schedule" element={<SchedulePage />} />

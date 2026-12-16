@@ -500,6 +500,14 @@
     "send-push": {
       // called by the database with a shared secret, not by signed-in users
       "verify_jwt": false
+    },
+    "google-calendar": {
+      // Google's OAuth redirect arrives without a login; the function checks users and the cron secret itself
+      "verify_jwt": false
+    },
+    "ai": {
+      // checks the signed-in user itself (works with the new publishable keys)
+      "verify_jwt": false
     }
   }
 }

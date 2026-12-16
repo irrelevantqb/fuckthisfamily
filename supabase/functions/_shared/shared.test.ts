@@ -1,0 +1,83 @@
+import { describe, expect, it } from 'vitest'
+import { eventHash, planExport, toGoogleEvent, toImportRow, zonedTime } from './gcal.ts'
+import { cleanProposals, matchWho, parseModelJson } from './ai.ts'
+
+const TZ = 'America/Los_Angeles'
+
+describe('zonedTime', () => {
+  it('converts local time to UTC, also across daylight saving', () => {
+    expect(zonedTime('2026-12-16', '15:00', TZ)).toBe('2026-12-16T23:00:00.000Z')
+    expect(zonedTime('2026-07-01', '15:00', TZ)).toBe('2026-07-01T22:00:00.000Z')
+    expect(zonedTime('2026-03-08', '12:00', TZ)).toBe('2026-03-08T19:00:00.000Z')
+  })
+})
+
+describe('Google event import', () => {
+  it('maps timed and all-day events', () => {
+    expect(toImportRow({ id: 'a', summary: 'Dentist', start: { dateTime: '2026-12-17T09:00:00-08:00' }, end: { dateTime: '2026-12-17T10:00:00-08:00' } }, TZ))
+      .toEqual({ id: 'a', title: 'Dentist', starts_at: '2026-12-17T17:00:00.000Z', ends_at: '2026-12-17T18:00:00.000Z', all_day: false, location: null })
+    const d = toImportRow({ id: 'b', summary: 'Trip', start: { date: '2026-12-20' }, end: { date: '2026-12-22' } }, TZ)!
+    expect(d.all_day).toBe(true)
+    expect(d.starts_at).toBe('2026-12-20T08:00:00.000Z')
+    expect(d.ends_at).toBe('2026-12-22T08:00:00.000Z')
+  })
+  it('skips cancelled, free and working-location events; untitled becomes Busy', () => {
+    expect(toImportRow({ id: 'c', status: 'cancelled', start: { dateTime: '2026-12-17T09:00:00Z' } }, TZ)).toBeNull()
+    expect(toImportRow({ id: 'd', transparency: 'transparent', start: { dateTime: '2026-12-17T09:00:00Z' } }, TZ)).toBeNull()
+    expect(toImportRow({ id: 'e', eventType: 'workingLocation', start: { date: '2026-12-17' } }, TZ)).toBeNull()
+    expect(toImportRow({ id: 'f', start: { dateTime: '2026-12-17T09:00:00Z' }, end: { dateTime: '2026-12-17T09:30:00Z' } }, TZ)!.title).toBe('Busy')
+  })
+})
+
+describe('Homebase task export', () => {
+  const row = { task_id: 't1', title: 'Pick up Khang', starts_at: '2026-12-17T23:00:00Z', duration_min: 15, location: null, asked: false }
+  it('builds an event with a link back and no Google reminders', () => {
+    const e = toGoogleEvent(row, 'https://x.app/')
+    expect(e.end.dateTime).toBe('2026-12-17T23:15:00.000Z')
+    expect(e.description).toContain('https://x.app/tasks/t1')
+    expect(e.reminders.useDefault).toBe(false)
+  })
+  it('plans only the needed writes', () => {
+    const h1 = eventHash(toGoogleEvent(row, 'a')), h2 = eventHash(toGoogleEvent({ ...row, title: 'New' }, 'a'))
+    expect(h1).not.toBe(h2)
+    const plan = planExport([{ task_id: 't1', hash: h2 }, { task_id: 't2', hash: 'x' }],
+      [{ task_id: 't1', hash: h1, google_event_id: 'g1' }, { task_id: 't3', hash: 'y', google_event_id: 'g3' }])
+    expect(plan).toEqual({ create: ['t2'], update: ['t1'], remove: [{ task_id: 't3', hash: 'y', google_event_id: 'g3' }] })
+  })
+})
+
+describe('AI proposals', () => {
+  const members = [
+    { id: 'm1', display_name: 'QB', kind: 'adult', has_login: true },
+    { id: 'm2', display_name: 'Hue', kind: 'adult', has_login: true },
+    { id: 'm3', display_name: 'Thiên Lộc', kind: 'adult', has_login: true },
+    { id: 'k1', display_name: 'Quoc-Khang', kind: 'child', has_login: false },
+  ]
+  it('matches people, including Vietnamese names without accents', () => {
+    expect(matchWho('Hue', members, 'm1').who).toBe('m2')
+    expect(matchWho('thien loc', members, 'm1').who).toBe('m3')
+    expect(matchWho('mọi người', members, 'm1').who).toBe('everyone')
+    expect(matchWho('free', members, 'm1').who).toBe('available')
+    expect(matchWho('QB', members, 'm1').who).toBe('me')
+    expect(matchWho('Quoc-Khang', members, 'm1').who).toBe('open') // no login: can't be asked
+  })
+  it('keeps valid proposals and drops broken ones', () => {
+    const now = new Date('2026-12-16T20:00:00Z')
+    const out = cleanProposals([
+      { kind: 'task', title: 'Pick up Khang', date: '2026-12-17', time: '15:00', who: 'everyone' },
+      { kind: 'event', title: 'Winter concert', date: '2026-12-18', time: '' },
+      { kind: 'task', title: '', date: '2026-12-17' },
+      { kind: 'task', title: 'Way back', date: '2020-01-01' },
+      { kind: 'meeting', title: 'x', date: '2026-12-17' },
+    ], { members, meId: 'm1', tz: TZ, now })
+    expect(out.map((p) => p.title)).toEqual(['Pick up Khang', 'Winter concert'])
+    expect(out[0].starts_at).toBe('2026-12-17T23:00:00.000Z')
+    expect(out[0].who).toBe('everyone')
+    expect(out[1].all_day).toBe(true)
+    expect(out[1].who_label).toBe('Family calendar')
+  })
+  it('parses model JSON, even in a code fence', () => {
+    expect(parseModelJson('```json\n{"answer":"Hi","proposals":[]}\n```').answer).toBe('Hi')
+    expect(parseModelJson('not json').answer).toBe('not json')
+  })
+})

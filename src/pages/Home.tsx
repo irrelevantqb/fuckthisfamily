@@ -1,6 +1,6 @@
 import clsx from 'clsx'
 import { format } from 'date-fns'
-import { Bell, Briefcase, ChevronRight, MessageCircle } from 'lucide-react'
+import { Bell, Briefcase, ChevronRight, MessageCircle, Sparkles } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { useHH, useNow } from '../app/household'
@@ -155,6 +155,11 @@ export default function HomePage() {
           </div>
         </>
       )}
+
+      <Link to="/ai" className="glass mt-6 flex items-center gap-3 rounded-full py-2.5 pl-3 pr-4 active:scale-[.99]">
+        <span className="flex h-8 w-8 items-center justify-center rounded-full bg-accent text-accent-fg"><Sparkles className="h-4 w-4" /></span>
+        <span className="flex-1 text-[15px] text-muted">Ask AI — “what’s happening tomorrow?”</span>
+      </Link>
 
       <SectionTitle action={<Link to="/calendar">Calendar</Link>}>Coming up</SectionTitle>
       {upcoming.length === 0 ? (

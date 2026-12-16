@@ -36,10 +36,11 @@
   reaches your Supabase org's members. Password reset and "Email link" sign-in need SMTP
   (Supabase → Authentication → SMTP) to work for family members. See docs/SETUP.md.
 
+- **Google Calendar + Ask AI:** need a Google Cloud project, an OAuth client and an AI Studio
+  key, added as function secrets. Steps in docs/SETUP.md ("Google Calendar and Ask AI").
+
 ## 🗓️ Planned
-- **Phase 2:** Ask AI (Gemini Flash-Lite) for natural-language task creation and summaries;
-  Google Calendar sync (the schema already has `source`/`external_id` on events).
-- **Phase 3:** Shopping lists, household memory/notes. (Family chat is done, without AI.)
+- **Later:** Shopping lists, household memory/notes. (Family chat is done, without AI.)
 
 ## Routines (repeating tasks with one responsible person)
 - Any repeating task (every day, Mon–Fri, picked days) is a **routine** with one responsible person: you, anyone in the family with their own login (adults and kids), or no one yet.
@@ -92,3 +93,24 @@
 ## Smaller fixes
 - Chat shows profile photos in 1-on-1 chats too; the family chat uses stacked family photos. Home has a **Chat** section with a red dot for unread messages.
 - Delete your own task comments. Admins can remove a pet. Notifications has **Clear all** (chats aren't affected).
+
+## Google Calendar (Settings → Google Calendar)
+- Each adult can connect their own Google account. Events from the calendars they pick (1 day
+  back to 60 days ahead) come in read-only and refresh every 15 minutes. The rest of the family
+  sees them as just "Busy" unless they choose "Event names". All-day events and events marked
+  "free" don't block availability.
+- Their Homebase tasks (and asks waiting on them, as "Asked: …") go into a separate "Homebase"
+  calendar in their Google account, within about a minute of any change, with a link back to the
+  task. Homebase can only touch calendars it created. Turning it off removes that calendar.
+- Disconnect removes their Google events from Homebase, removes the Homebase calendar from
+  Google and revokes access.
+
+## Ask AI (+ menu, or the "Ask AI" row on Home)
+- Ask about the family schedule, type things to add ("pick up Khang tomorrow at 3, ask
+  everyone"), snap a flyer, or record a voice note (up to 60 s). English or Vietnamese.
+- The AI only suggests. Each suggestion is a card you can edit and approve; nothing is added or
+  assigned until you tap Approve. It sees only what you can see; others' private events are sent
+  as "Busy".
+- Runs on Google Gemini's free tier (Flash-Lite). On the free tier Google may use requests to
+  improve its products, and people may read them; the page says so. The family gets 50 AI
+  requests a day.

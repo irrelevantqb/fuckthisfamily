@@ -979,6 +979,96 @@ begin
   perform pg_temp.ok((select count(*) from public.notifications where member_id <> pg_temp.g('dad')) > 0, 'N1 other people''s are untouched');
 end $$;
 
+-- ---------------------------------------------------------------- Google Calendar + AI limits
+do $$
+declare h uuid := pg_temp.g('h'); dad uuid := pg_temp.g('dad'); mom uuid := pg_temp.g('mom'); t uuid; n int; seen int;
+begin
+  perform pg_temp.as_admin();
+  insert into public.calendar_connections (member_id, household_id, google_email, refresh_token, dirty)
+  values (dad, h, 'dad@gmail.test', 'secret-refresh', false);
+  -- G1 tokens are not readable by anyone in the app
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a2');
+  begin
+    perform refresh_token from public.calendar_connections;
+    raise exception 'FAILED: G1 client could read calendar_connections';
+  exception when insufficient_privilege then null;
+  end;
+  perform pg_temp.ok((select connected and google_email = 'dad@gmail.test' from public.my_calendar_connection(h)), 'G1 Dad sees he is connected, without the token');
+  begin
+    perform public.calendar_export_rows(dad);
+    raise exception 'FAILED: G1 client could call a server-only function';
+  exception when insufficient_privilege then null;
+  end;
+  -- G2 import: private events show to others as Busy and block "whoever's free"
+  perform pg_temp.as_admin();
+  n := public.calendar_import_events(dad, 'primary', now() - interval '1 day', now() + interval '60 days',
+    jsonb_build_array(jsonb_build_object('id', 'ev1', 'title', 'Dentist (private)', 'starts_at', now() + interval '20 hours',
+                                         'ends_at', now() + interval '22 hours'),
+                      jsonb_build_object('id', 'ev2', 'title', 'Vacation', 'starts_at', now() + interval '3 days',
+                                         'ends_at', now() + interval '4 days', 'all_day', true)));
+  perform pg_temp.ok(n = 2, 'G2 two Google events imported');
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
+  perform pg_temp.ok((select count(*) from public.calendar_events where source = 'google') = 0, 'G2 Mom can''t read Dad''s private Google events');
+  perform pg_temp.ok(exists (select 1 from public.household_busy(h, now() + interval '20 hours', now() + interval '21 hours') b
+                             where b.member_id = dad and b.title = 'Busy'), 'G2 Mom sees Dad as just "Busy" then');
+  t := public.create_task(h, 'Pick up cake', now() + interval '20 hours', 30, 'general');
+  begin
+    perform public.request_task_many(t, 'available');
+  exception when others then null;
+  end;
+  perform pg_temp.ok(not exists (select 1 from public.task_requests where task_id = t and requested_member_id = dad), 'G2 "whoever''s free" skips Dad during his Google event');
+  -- G3 imported events are read-only, even for their owner
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a2');
+  update public.calendar_events set title = 'x' where source = 'google';
+  get diagnostics seen = row_count;
+  perform pg_temp.ok(seen = 0, 'G3 imported events can''t be edited in the app');
+  -- G4 sharing details flips visibility
+  perform public.set_calendar_options(h, p_share => true);
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
+  perform pg_temp.ok((select count(*) from public.calendar_events where source = 'google') = 2, 'G4 sharing details lets the family see titles');
+  -- G5 sync removes events gone from Google
+  perform pg_temp.as_admin();
+  perform public.calendar_import_events(dad, 'primary', now() - interval '1 day', now() + interval '60 days',
+    jsonb_build_array(jsonb_build_object('id', 'ev2', 'title', 'Vacation', 'starts_at', now() + interval '3 days',
+                                         'ends_at', now() + interval '4 days', 'all_day', true)));
+  perform pg_temp.ok((select count(*) from public.calendar_events where owner_member_id = dad and source = 'google') = 1, 'G5 an event deleted in Google disappears');
+  -- G6 export: a task Dad owns marks him dirty and is listed; an ask shows as "Asked:"
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a2');
+  t := public.create_task(h, 'Oil change', now() + interval '2 days', 60, 'errand', p_mode => 'self');
+  perform pg_temp.as_admin();
+  perform pg_temp.ok((select dirty from public.calendar_connections where member_id = dad), 'G6 a new task of Dad''s marks his calendar for sync');
+  perform pg_temp.ok(exists (select 1 from public.calendar_export_rows(dad) where task_id = t and not asked), 'G6 Dad''s task goes to his Homebase calendar');
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
+  t := public.create_task(h, 'Grab stamps', now() + interval '1 day', 15, 'errand', p_mode => 'request', p_member => dad);
+  perform pg_temp.as_admin();
+  perform pg_temp.ok(exists (select 1 from public.calendar_export_rows(dad) where task_id = t and asked and title = 'Asked: Grab stamps'), 'G6 an ask waiting on Dad shows as "Asked:"');
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a2');
+  perform public.delete_task((select id from public.tasks where title = 'Oil change' and household_id = h));
+  perform pg_temp.as_admin();
+  perform pg_temp.ok(not exists (select 1 from public.calendar_export_rows(dad) where title = 'Oil change'), 'G6 a deleted task leaves his calendar');
+  -- G7 disconnect removes imported events and the connection
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a2');
+  perform public.disconnect_google_calendar(h);
+  perform pg_temp.as_admin();
+  perform pg_temp.ok(not exists (select 1 from public.calendar_connections where member_id = dad)
+                     and not exists (select 1 from public.calendar_events where owner_member_id = dad and source = 'google'), 'G7 disconnect removes his Google events');
+  -- G8 OAuth state is one-time
+  perform public.calendar_oauth_begin(dad, 'hash1');
+  perform pg_temp.ok((select member_id from public.calendar_oauth_finish('hash1')) = dad, 'G8 OAuth state works once');
+  perform pg_temp.ok(not exists (select 1 from public.calendar_oauth_finish('hash1')), 'G8 and not twice');
+  -- AI1 daily limit
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
+  for i in 1..50 loop n := public.ai_consume(h); end loop;
+  perform pg_temp.ok(n = 0, 'AI1 50 questions a day');
+  begin
+    perform public.ai_consume(h);
+    raise exception 'FAILED: AI1 51st question allowed';
+  exception when sqlstate '53400' then null;
+  end;
+  perform pg_temp.ok(true, 'AI1 the 51st waits until tomorrow');
+  perform pg_temp.as_admin();
+end $$;
+
 -- demo household is labelled and separate
 do $$
 declare d uuid;

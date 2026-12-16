@@ -6,6 +6,7 @@ import { toast } from 'sonner'
 import { useHH } from '../app/household'
 import { Avatar, Badge, Button, Card, Field, List, ListRow, PageHeader, SectionTitle, Sheet, ThemePicker, Toggle } from '../components/ui'
 import { PetSheet } from './Dog'
+import CalendarSettings from './CalendarSettings'
 import { PhotoPicker } from '../components/photo'
 import { useOpenChat } from './Chat'
 import { supabase } from '../lib/supabase'
@@ -25,6 +26,7 @@ export default function SettingsPage() {
       <Route path="notifications" element={<Notifications />} />
       <Route path="privacy" element={<Privacy />} />
       <Route path="install" element={<Install />} />
+      <Route path="calendar" element={<CalendarSettings />} />
     </Routes>
   )
 }
@@ -47,6 +49,7 @@ function Menu() {
       <List>
         <ListRow to="/settings/profile" icon={<UserRound />} label="My profile" sub="Photo, name and color" />
         <ListRow to="/schedule" icon={<Briefcase />} label="My schedule" sub="Work, school — your weekly hours" />
+        <ListRow to="/settings/calendar" icon={<CalendarClock />} label="Google Calendar" sub="Show when you’re busy; your tasks in Google" />
         <ListRow to="/settings/family" icon={<Users />} label="Family" sub="Members, kids, invites, pets" />
         <ListRow to="/settings/household" icon={<Home />} label="Household" sub={isAdmin ? 'Time zone, potty timer, reminders' : 'View household settings'} />
         <ListRow to="/deleted" icon={<Trash2 />} label="Recently deleted" sub="Bring back deleted tasks and routines" />

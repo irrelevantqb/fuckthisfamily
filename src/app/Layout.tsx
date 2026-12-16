@@ -1,5 +1,5 @@
 import clsx from 'clsx'
-import { Ban, Briefcase, CalendarDays, CalendarPlus, CheckSquare, Dog, HandHelping, Home, ListPlus, Plus } from 'lucide-react'
+import { Ban, Briefcase, CalendarDays, CalendarPlus, CheckSquare, Dog, HandHelping, Home, ListPlus, Plus, Sparkles } from 'lucide-react'
 import { useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router'
 import { useHH } from './household'
@@ -54,6 +54,7 @@ export default function Layout() {
       <Sheet open={sheet === 'menu'} onClose={close} title="Add">
         <div className="grid grid-cols-3 gap-2.5">
           <IconTile icon={<ListPlus />} label="New task" onClick={() => setSheet('task')} />
+          <IconTile icon={<Sparkles />} label="Ask AI" sub="Type, photo, voice" onClick={() => { close(); nav('/ai') }} />
           <IconTile icon={<HandHelping />} label="Ask for help" onClick={() => setSheet('help')} />
           {pet && <IconTile icon={<Dog />} label="Potty break" onClick={() => setSheet('potty')} />}
           <IconTile icon={<CalendarPlus />} label="Event" onClick={() => setSheet('event')} />
