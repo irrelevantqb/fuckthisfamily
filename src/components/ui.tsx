@@ -20,11 +20,11 @@ export function Button({ variant = 'primary', size = 'md', loading, className, c
       {...rest}
       disabled={disabled || loading}
       className={clsx(
-        'inline-flex items-center justify-center gap-2 rounded-full font-semibold transition active:scale-[.97] disabled:opacity-40 disabled:active:scale-100',
+        'inline-flex items-center justify-center gap-2 rounded-[14px] font-semibold transition active:translate-y-[2px] active:scale-[.98] disabled:opacity-40 disabled:active:scale-100',
         size === 'sm' && 'min-h-9 px-4 text-sm',
         size === 'md' && 'min-h-11 px-5 text-[15px]',
         size === 'lg' && 'min-h-14 px-6 text-base',
-        variant === 'primary' && 'bg-accent text-accent-fg',
+        variant === 'primary' && 'bg-accent text-accent-fg shadow-[0_3px_0_var(--accent-lip)] active:shadow-[0_1px_0_var(--accent-lip)]',
         (variant === 'secondary' || variant === 'soft') && 'glass text-ink',
         variant === 'ghost' && 'text-ink hover:bg-soft',
         variant === 'danger' && 'glass text-danger',
@@ -44,7 +44,7 @@ export function Card({ className, children, onClick }: { className?: string; chi
 export function SectionTitle({ children, action }: { children: ReactNode; action?: ReactNode }) {
   return (
     <div className="mb-3 mt-8 flex items-center justify-between px-1">
-      <h2 className="text-[17px] font-semibold tracking-tight">{children}</h2>
+      <h2 className="font-display text-[22px] font-normal">{children}</h2>
       {action && <div className="text-sm font-medium text-muted">{action}</div>}
     </div>
   )
@@ -62,10 +62,10 @@ export function Sheet({ open, onClose, title, children, footer }: { open: boolea
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center" role="dialog" aria-modal="true" aria-label={title}>
       <div className="fade-in absolute inset-0 bg-black/30 backdrop-blur-[3px]" onClick={onClose} />
-      <div className="sheet-in relative flex max-h-[92dvh] w-full max-w-md flex-col rounded-t-[32px] bg-surface-solid/95 ring-1 ring-line backdrop-blur-2xl">
+      <div className="sheet-in relative flex max-h-[92dvh] w-full max-w-md flex-col rounded-t-[28px] bg-surface-solid/95 ring-1 ring-line backdrop-blur-2xl">
         <div className="mx-auto mt-2.5 h-1.5 w-10 rounded-full bg-line-strong" />
         <div className="flex items-center justify-between px-6 pb-2 pt-3">
-          <h3 className="text-xl font-semibold tracking-tight">{title}</h3>
+          <h3 className="font-display text-[24px] font-normal">{title}</h3>
           <button onClick={onClose} className="rounded-full px-3 py-1.5 text-sm font-medium text-muted hover:bg-soft">Close</button>
         </div>
         <div className="flex-1 overflow-y-auto px-6 pb-5">{children}</div>
@@ -223,7 +223,7 @@ export function PageHeader({ title, subtitle, action, back }: { title: string; s
       )}
       <div className="flex items-end justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="text-[32px] font-semibold leading-tight tracking-tight">{title}</h1>
+          <h1 className="font-display text-[36px] font-normal leading-tight">{title}</h1>
           {subtitle && <p className="mt-0.5 text-[15px] text-muted">{subtitle}</p>}
         </div>
         {action}
@@ -233,7 +233,7 @@ export function PageHeader({ title, subtitle, action, back }: { title: string; s
 }
 
 export function List({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={clsx('glass divide-y divide-line overflow-hidden rounded-[24px]', className)}>{children}</div>
+  return <div className={clsx('glass divide-y divide-line overflow-hidden rounded-[22px]', className)}>{children}</div>
 }
 
 export function ListRow({ icon, label, sub, to, onClick, right, chevron = true }: { icon?: ReactNode; label: ReactNode; sub?: ReactNode; to?: string; onClick?: () => void; right?: ReactNode; chevron?: boolean }) {

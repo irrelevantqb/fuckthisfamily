@@ -83,7 +83,7 @@ export default function HomePage() {
       <div className="flex items-center justify-between pb-2 pt-4">
         <div className="min-w-0">
           <p className="text-[15px] text-muted">{format(today, 'EEEE, MMM d')}</p>
-          <h1 className="truncate text-[32px] font-semibold leading-tight tracking-tight">Hi, {firstName}</h1>
+          <h1 className="font-display truncate text-[36px] font-normal leading-tight">Hi, <em>{firstName}</em></h1>
         </div>
         <div className="flex items-center gap-2">
           <IconButton to="/chat" label={`Chat${chatUnread ? `, ${chatUnread} unread` : ''}`}>

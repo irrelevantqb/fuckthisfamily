@@ -42,7 +42,7 @@ export default function Onboarding() {
   return (
     <div className="safe-top mx-auto max-w-md px-5 py-10">
       <img src="/icon.svg" alt="" className="mb-3 h-12 w-12" />
-      <h1 className="text-3xl font-semibold tracking-tight">Welcome to Homebase</h1>
+      <h1 className="font-display text-[34px] font-normal">Welcome to Homebase</h1>
       <p className="muted mt-1">Set up your household. Family members join with an invite link — no app store needed.</p>
       <Card className="mt-6">
         <div className="mb-3 flex items-center gap-2 font-semibold"><Home className="h-5 w-5 text-ink" />Create your household</div>

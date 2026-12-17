@@ -4,41 +4,44 @@
 
 /* Semantic tokens: light on :root, dark on .dark */
 :root {
-  --canvas: #F4F4F5;
-  --surface: rgb(255 255 255 / 0.72);
+  /* "Warm" type and shapes (Fraunces + Manrope) in "Glass" colours: frosted white on a soft blue/pink glow */
+  --canvas: #F5F5F7;
+  --surface: rgb(255 255 255 / 0.74);
   --surface-solid: #FFFFFF;
-  --soft: rgb(10 10 10 / 0.05);
-  --line: rgb(10 10 10 / 0.07);
-  --line-strong: rgb(10 10 10 / 0.16);
-  --ink: #0A0A0A;
-  --muted: #71717A;
-  --accent: #0A0A0A;
+  --soft: rgb(29 29 31 / 0.05);
+  --line: rgb(29 29 31 / 0.07);
+  --line-strong: rgb(29 29 31 / 0.16);
+  --ink: #1D1D1F;
+  --muted: #6E6E73;
+  --accent: #0066CC;
   --accent-fg: #FFFFFF;
+  --accent-lip: #A9CBF0;
   --ok: #16A34A;
-  --warn: #D97706;
+  --warn: #C2410C;
   --danger: #DC2626;
-  --blob-1: rgb(255 196 160 / 0.45);
-  --blob-2: rgb(165 196 255 / 0.40);
-  --blob-3: rgb(255 236 160 / 0.40);
+  --blob-1: rgb(170 200 250 / 0.55);
+  --blob-2: rgb(236 205 244 / 0.50);
+  --blob-3: rgb(200 225 255 / 0.40);
   color-scheme: light;
 }
 .dark {
-  --canvas: #0B0B0C;
-  --surface: rgb(28 28 31 / 0.72);
-  --surface-solid: #18181B;
+  --canvas: #0A0A0C;
+  --surface: rgb(30 30 33 / 0.72);
+  --surface-solid: #1C1C1E;
   --soft: rgb(255 255 255 / 0.07);
   --line: rgb(255 255 255 / 0.08);
   --line-strong: rgb(255 255 255 / 0.18);
-  --ink: #FAFAFA;
-  --muted: #A1A1AA;
-  --accent: #FAFAFA;
-  --accent-fg: #0A0A0A;
+  --ink: #F5F5F7;
+  --muted: #A1A1A6;
+  --accent: #0071E3;
+  --accent-fg: #FFFFFF;
+  --accent-lip: #0A3F7A;
   --ok: #4ADE80;
   --warn: #FBBF24;
   --danger: #F87171;
-  --blob-1: rgb(255 140 90 / 0.10);
-  --blob-2: rgb(90 130 255 / 0.12);
-  --blob-3: rgb(255 220 120 / 0.06);
+  --blob-1: rgb(41 120 255 / 0.16);
+  --blob-2: rgb(190 110 230 / 0.12);
+  --blob-3: rgb(80 160 255 / 0.08);
   color-scheme: dark;
 }
 
@@ -53,12 +56,14 @@
   --color-muted: var(--muted);
   --color-accent: var(--accent);
   --color-accent-fg: var(--accent-fg);
+  --color-accent-lip: var(--accent-lip);
   --color-ok: var(--ok);
   --color-warn: var(--warn);
   --color-danger: var(--danger);
 }
 @theme {
-  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", Roboto, system-ui, sans-serif;
+  --font-sans: "Manrope Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, system-ui, sans-serif;
+  --font-display: "Fraunces Variable", Georgia, "Times New Roman", serif;
 }
 
 html, body, #root { min-height: 100%; }
@@ -66,8 +71,11 @@ body {
   @apply bg-canvas text-ink antialiased;
   -webkit-tap-highlight-color: transparent;
   overscroll-behavior-y: none;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.005em;
 }
+/* headings: elegant serif; italic words pick up the accent ("Hi, *QB*") */
+.font-display { letter-spacing: -0.02em; font-optical-sizing: auto; }
+.font-display em { font-style: italic; color: var(--accent); }
 /* soft frosted pastel backdrop */
 body::before {
   content: ""; position: fixed; inset: -20%; z-index: -1; pointer-events: none;
@@ -81,14 +89,14 @@ body::before {
 .safe-bottom { padding-bottom: env(safe-area-inset-bottom); }
 .safe-top { padding-top: env(safe-area-inset-top); }
 
-.card { @apply rounded-[28px] bg-surface p-5 ring-1 ring-line backdrop-blur-xl; }
+.card { @apply rounded-[22px] bg-surface p-5 ring-1 ring-line backdrop-blur-xl; box-shadow: 0 1px 2px rgb(0 0 0 / .03), 0 8px 24px rgb(0 0 0 / .04); }
 .glass { @apply bg-surface ring-1 ring-line backdrop-blur-xl; }
 
 .input {
-  @apply w-full min-h-13 rounded-full bg-surface-solid px-5 py-3 text-base text-ink ring-1 ring-line outline-none
+  @apply w-full min-h-13 rounded-2xl bg-surface-solid px-5 py-3 text-base text-ink ring-1 ring-line outline-none
          placeholder:text-muted focus:ring-2 focus:ring-accent;
 }
-textarea.input { @apply rounded-3xl; }
+textarea.input { @apply rounded-2xl; }
 select.input { @apply appearance-none pr-10; background-image: none; }
 
 .label { @apply mb-1.5 ml-2 block text-sm font-medium text-muted; }

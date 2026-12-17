@@ -91,7 +91,7 @@ export default function TasksPage() {
       ) : (
         [...groups.entries()].map(([day, items]) => (
           <div key={day}>
-            <h3 className="mb-2.5 mt-6 px-1 text-sm font-medium text-muted">{day}</h3>
+            <h3 className="font-display mb-2 mt-6 px-1 text-[18px] font-normal italic text-ink/80">{day}</h3>
             <div className="space-y-2.5">{items.map((t) => t.status === 'cancelled' && (isAdmin || t.created_by_member_id === me?.id || t.assignee_member_id === me?.id) ? (
               <div key={t.id} className="flex items-center gap-2">
                 <div className="min-w-0 flex-1"><TaskCard task={t} /></div>

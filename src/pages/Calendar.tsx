@@ -104,7 +104,7 @@ export default function CalendarPage() {
             {members.filter((m) => m.id !== me?.id).map((m) => <Chip key={m.id} color={m.color} active={memberFilter === m.id} onClick={() => setMemberFilter(m.id)}>{m.display_name}</Chip>)}
           </div>
 
-          <h2 className="mb-3 px-1 text-[17px] font-semibold tracking-tight">{format(day, 'EEEE, MMMM d')}</h2>
+          <h2 className="font-display mb-3 px-1 text-[20px] font-normal">{format(day, 'EEEE, MMMM d')}</h2>
           {breaks.filter((b) => format(day, 'yyyy-MM-dd') >= b.starts_on && format(day, 'yyyy-MM-dd') <= b.ends_on).map((b) => (
             <div key={b.id} className="mb-3 flex items-center gap-2.5 rounded-[20px] bg-soft px-4 py-2.5 text-sm">
               <Palmtree className="h-4 w-4 shrink-0" /><span className="font-medium">{b.title}</span>

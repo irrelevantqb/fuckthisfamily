@@ -119,7 +119,7 @@ export function AskCard({ ask, onAnswered, onDetails, footer }: { ask: Ask; onAn
           {from && <span className="absolute -bottom-1 -right-1 rounded-full ring-4 ring-surface-solid"><Avatar member={from} size={34} /></span>}
         </div>
         <p className="mt-5 text-[15px] text-muted"><span className="font-semibold text-ink">{from?.display_name ?? 'Someone'}</span> {askVerb(ask)}</p>
-        <h2 className="mt-1 text-[28px] font-semibold leading-tight tracking-tight">{title}</h2>
+        <h2 className="mt-1 font-display text-[30px] font-normal leading-tight">{title}</h2>
         {ask.req.message && <p className="mt-3 max-w-xs rounded-[20px] bg-soft px-4 py-2.5 text-[15px]">“{ask.req.message}”</p>}
       </div>
 

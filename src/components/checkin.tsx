@@ -59,7 +59,7 @@ export function CheckInCard({ task, onAnswered, startWithHelp }: { task: Task; o
       <div className="mt-6 flex flex-col items-center text-center">
         <span className="flex h-20 w-20 items-center justify-center rounded-full bg-accent text-accent-fg"><Icon className="h-9 w-9" /></span>
         <p className="mt-5 text-[15px] text-muted">Did you finish</p>
-        <h2 className="mt-1 text-[28px] font-semibold leading-tight tracking-tight">{task.title}?</h2>
+        <h2 className="mt-1 font-display text-[30px] font-normal leading-tight">{task.title}?</h2>
         <p className="mt-2 text-sm text-muted">{fmtWhen(task.due_at, tz)} · {durationLabel(task.duration_min)}</p>
         {task.location && <p className="mt-1 inline-flex items-center gap-1 text-sm text-muted"><MapPin className="h-3.5 w-3.5" />{task.location}</p>}
       </div>

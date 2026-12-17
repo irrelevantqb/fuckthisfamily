@@ -46,7 +46,7 @@ export default function AuthPage({ inviteMode }: { inviteMode?: boolean }) {
         <span className="text-xl font-semibold tracking-tight">HOMEBASE</span>
       </div>
       <div className="flex flex-1 flex-col justify-center py-8">
-        <h1 className="mb-8 text-center text-[32px] font-medium leading-[1.15] tracking-tight">{title}</h1>
+        <h1 className="mb-8 text-center font-display text-[36px] font-normal leading-[1.15]">{title}</h1>
         {sent ? (
           <div className="text-center">
             <p className="text-[17px]">{sent}</p>

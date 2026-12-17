@@ -174,7 +174,7 @@ export default function TaskDetailPage() {
 
       <div className="flex flex-col items-center pb-2 pt-4 text-center">
         <span className="flex h-16 w-16 items-center justify-center rounded-full bg-accent text-accent-fg"><Icon className="h-7 w-7" /></span>
-        <h1 className="mt-4 text-[28px] font-semibold leading-tight tracking-tight">{t.title}</h1>
+        <h1 className="mt-4 font-display text-[30px] font-normal leading-tight">{t.title}</h1>
         <p className="mt-1.5 text-[15px] text-muted">{fmtWhen(t.due_at, tz)}{t.due_at && ` · ${durationLabel(t.duration_min)}`}</p>
         <div className="mt-3 flex flex-wrap justify-center gap-1.5">
           <StatusBadge status={t.status} />
