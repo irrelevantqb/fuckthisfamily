@@ -23,8 +23,10 @@ describe('overnight shifts', () => {
     expect(shiftTimes({ start_time: '22:00', end_time: '06:00' })).toBe('10:00 PM–6:00 AM (next day)')
     expect(shiftTimes({ start_time: '09:00', end_time: '17:00' })).toBe('9:00 AM–5:00 PM')
   })
-  it('splits across midnight on the week grid, Sunday night wraps to Monday', () => {
+  it('splits across midnight on the Sunday-first week grid; Saturday night wraps to Sunday', () => {
     expect(weekSegments({ days_of_week: [0], start_time: '22:00', end_time: '06:00' }))
+      .toEqual([{ col: 0, from: 1320, to: 1440 }, { col: 1, from: 0, to: 360 }])
+    expect(weekSegments({ days_of_week: [6], start_time: '22:00', end_time: '06:00' }))
       .toEqual([{ col: 6, from: 1320, to: 1440 }, { col: 0, from: 0, to: 360 }])
   })
 })

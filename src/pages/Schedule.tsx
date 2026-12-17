@@ -26,7 +26,7 @@ const PRESETS = [
   { title: 'Practice', icon: Trophy },
   { title: 'Gym', icon: Dumbbell },
 ]
-const MON_FIRST = [1, 2, 3, 4, 5, 6, 0]
+const WEEK = [0, 1, 2, 3, 4, 5, 6] // Sunday first
 
 function useInvalidate() {
   const qc = useQueryClient()
@@ -163,7 +163,7 @@ function rowSub(s: RecurringSchedule, today: string) {
   return `${weekdaysLabel(s.days_of_week)} · ${shiftTimes(s)}${s.state === 'busy' ? ' · reachable' : ''}${s.location ? ` · ${s.location}` : ''}${range ? ` · ${range}` : ''}`
 }
 
-/** Mon–Sun columns with the shifts drawn as blocks. */
+/** Sun–Sat columns with the shifts drawn as blocks. */
 function WeekGrid({ schedules, color }: { schedules: RecurringSchedule[]; color: string }) {
   const segs = schedules.flatMap((s) => weekSegments(s).map((g) => ({ ...g, s })))
   let lo = 7 * 60, hi = 19 * 60
@@ -175,7 +175,7 @@ function WeekGrid({ schedules, color }: { schedules: RecurringSchedule[]; color:
   return (
     <div className="glass rounded-[24px] p-3 pr-2" aria-label="Week view">
       <div className="ml-9 grid grid-cols-7 gap-1 pb-1.5 text-center text-[11px] font-semibold uppercase text-muted">
-        {MON_FIRST.map((d) => <span key={d}>{DAY_NAMES[d].slice(0, 2)}</span>)}
+        {WEEK.map((d) => <span key={d}>{DAY_NAMES[d].slice(0, 2)}</span>)}
       </div>
       <div className="relative flex" style={{ height: H }}>
         <div className="relative w-9 shrink-0 text-[10px] text-muted">
@@ -186,7 +186,7 @@ function WeekGrid({ schedules, color }: { schedules: RecurringSchedule[]; color:
           ))}
         </div>
         <div className="relative grid flex-1 grid-cols-7 gap-1">
-          {MON_FIRST.map((_, col) => (
+          {WEEK.map((_, col) => (
             <div key={col} className="relative rounded-lg bg-soft">
               {segs.filter((g) => g.col === col).map((g, i) => (
                 <div key={i} title={`${g.s.title} ${shiftTimes(g.s)}`}
@@ -263,7 +263,7 @@ export function ShiftSheet({ open, onClose, schedule, memberId }: { open: boolea
       <Field label="Name"><input className="input" value={f.title} maxLength={120} onChange={(e) => setF({ ...f, title: e.target.value })} placeholder="Work" /></Field>
       <span className="label">Days</span>
       <div className="mb-2 flex justify-between gap-1">
-        {MON_FIRST.map((d) => (
+        {WEEK.map((d) => (
           <button key={d} type="button" onClick={() => toggleDay(d)} aria-pressed={f.days.includes(d)}
             className={clsx('h-10 w-10 rounded-full text-sm font-semibold transition', f.days.includes(d) ? 'bg-accent text-accent-fg' : 'glass text-ink')}>
             {DAY_NAMES[d].slice(0, 2)}

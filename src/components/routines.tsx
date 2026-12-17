@@ -13,7 +13,7 @@ import { Avatar, Button, Chip, Field, Segmented, Sheet } from './ui'
 import { AskWhoPicker, type AskWho } from './tasks'
 
 export const SERIES_KEYS = ['tasks', 'task', 'requests', 'activity', 'series', 'series-requests', 'busy', 'suggest']
-const ORDER = [1, 2, 3, 4, 5, 6, 0] // Monday first
+const ORDER = [0, 1, 2, 3, 4, 5, 6] // Sunday first
 
 export function routineLabel(s: Pick<TaskSeries, 'recurrence' | 'start_time'>) {
   return `${repeatLabel(s.recurrence)} · ${timeLabel(s.start_time)}`

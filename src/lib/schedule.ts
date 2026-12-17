@@ -52,14 +52,14 @@ export function activeOn(s: RecurringSchedule, date: string) {
 }
 
 /**
- * Pieces of a schedule to draw on a Mon–Sun week grid: column 0 = Monday.
+ * Pieces of a schedule to draw on a Sun–Sat week grid: column 0 = Sunday.
  * Overnight shifts become two pieces: the evening and the next morning.
  */
 export function weekSegments(s: Pick<RecurringSchedule, 'days_of_week' | 'start_time' | 'end_time'>) {
   const out: { col: number; from: number; to: number }[] = []
   const a = toMin(s.start_time), b = toMin(s.end_time)
   for (const dow of s.days_of_week) {
-    const col = (dow + 6) % 7
+    const col = dow
     if (b > a) out.push({ col, from: a, to: b })
     else {
       out.push({ col, from: a, to: 1440 })

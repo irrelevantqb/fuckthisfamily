@@ -28,13 +28,13 @@ export default function CalendarPage() {
   // week strip, or the whole month (remembered on this phone)
   const [month, setMonthState] = useState(() => localStorage.getItem('homebase:calendar-month') === '1')
   const setMonth = (v: boolean) => { setMonthState(v); localStorage.setItem('homebase:calendar-month', v ? '1' : '0') }
-  const weekStart = startOfWeek(day, { weekStartsOn: 1 })
+  const weekStart = startOfWeek(day, { weekStartsOn: 0 })
   const days = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i))
   // built with addDays so the days stay in the family's time zone
   const first = addDays(day, 1 - day.getDate())
   const last = addDays(addMonths(first, 1), -1)
-  const gridStart = addDays(first, -((first.getDay() + 6) % 7))
-  const weeks = Math.ceil((((first.getDay() + 6) % 7) + last.getDate()) / 7)
+  const gridStart = addDays(first, -first.getDay())
+  const weeks = Math.ceil((first.getDay() + last.getDate()) / 7)
   const gridDays = Array.from({ length: weeks * 7 }, (_, i) => addDays(gridStart, i))
   const range = month
     ? { from: dayBounds(gridStart, tz).from, to: dayBounds(gridDays[gridDays.length - 1], tz).to }
@@ -100,7 +100,7 @@ export default function CalendarPage() {
                 <button onClick={() => setMonth(false)} className="inline-flex items-center gap-1 rounded-full px-3 py-1 text-sm font-medium text-accent hover:bg-soft" aria-label="Show one week"><ChevronsDownUp className="h-4 w-4" />Week</button>
               </div>
               <div className="grid grid-cols-7 text-center text-[11px] font-medium text-muted">
-                {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d, k) => <span key={k} className="pb-1">{d}</span>)}
+                {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((d, k) => <span key={k} className="pb-1">{d}</span>)}
               </div>
               <div className="grid grid-cols-7 border-t border-line">
                 {gridDays.map((d) => {
