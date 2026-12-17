@@ -1,6 +1,6 @@
 import clsx from 'clsx'
-import { addDays, format, isSameDay, startOfWeek } from 'date-fns'
-import { CalendarPlus, ChevronLeft, ChevronRight, Lock, Palmtree, Plus, Repeat, Trash2 } from 'lucide-react'
+import { addDays, addMonths, format, isSameDay, isSameMonth, startOfWeek } from 'date-fns'
+import { CalendarPlus, ChevronLeft, ChevronRight, ChevronsDownUp, ChevronsUpDown, Lock, Palmtree, Plus, Repeat, Trash2 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { toast } from 'sonner'
@@ -25,9 +25,20 @@ export default function CalendarPage() {
   const [day, setDay] = useState(() => nowIn(tz))
   const [sheet, setSheet] = useState<null | { kind: 'event'; event?: CalendarEvent | null } | { kind: 'block' } | { kind: 'schedule'; schedule?: RecurringSchedule | null; memberId?: string }>(null)
 
+  // week strip, or the whole month (remembered on this phone)
+  const [month, setMonthState] = useState(() => localStorage.getItem('homebase:calendar-month') === '1')
+  const setMonth = (v: boolean) => { setMonthState(v); localStorage.setItem('homebase:calendar-month', v ? '1' : '0') }
   const weekStart = startOfWeek(day, { weekStartsOn: 1 })
   const days = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i))
-  const range = { from: dayBounds(weekStart, tz).from, to: dayBounds(addDays(weekStart, 6), tz).to }
+  // built with addDays so the days stay in the family's time zone
+  const first = addDays(day, 1 - day.getDate())
+  const last = addDays(addMonths(first, 1), -1)
+  const gridStart = addDays(first, -((first.getDay() + 6) % 7))
+  const weeks = Math.ceil((((first.getDay() + 6) % 7) + last.getDate()) / 7)
+  const gridDays = Array.from({ length: weeks * 7 }, (_, i) => addDays(gridStart, i))
+  const range = month
+    ? { from: dayBounds(gridStart, tz).from, to: dayBounds(gridDays[gridDays.length - 1], tz).to }
+    : { from: dayBounds(weekStart, tz).from, to: dayBounds(addDays(weekStart, 6), tz).to }
   const eventsQ = useEvents(hid, range.from, range.to)
   const busyQ = useBusy(hid, range.from, range.to)
   const tasksQ = useTasks(hid)
@@ -77,10 +88,51 @@ export default function CalendarPage() {
 
       {tab === 'agenda' ? (
         <>
+          {month ? (
+            <div className="card mb-4 !px-2 !py-3" data-testid="month-view">
+              <div className="mb-1 flex items-center justify-between px-1">
+                <button aria-label="Previous month" onClick={() => setDay(addMonths(addDays(day, 1 - day.getDate()), -1))} className="rounded-full p-2 hover:bg-soft"><ChevronLeft className="h-5 w-5" /></button>
+                <span className="font-display text-[22px]">{format(day, 'MMMM')} <span className="text-muted">{format(day, 'yyyy')}</span></span>
+                <button aria-label="Next month" onClick={() => setDay(addMonths(addDays(day, 1 - day.getDate()), 1))} className="rounded-full p-2 hover:bg-soft"><ChevronRight className="h-5 w-5" /></button>
+              </div>
+              <div className="mb-2 flex justify-center gap-1">
+                <button onClick={() => setDay(nowIn(tz))} className="rounded-full px-3 py-1 text-sm font-medium hover:bg-soft">Today</button>
+                <button onClick={() => setMonth(false)} className="inline-flex items-center gap-1 rounded-full px-3 py-1 text-sm font-medium text-accent hover:bg-soft" aria-label="Show one week"><ChevronsDownUp className="h-4 w-4" />Week</button>
+              </div>
+              <div className="grid grid-cols-7 text-center text-[11px] font-medium text-muted">
+                {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d, k) => <span key={k} className="pb-1">{d}</span>)}
+              </div>
+              <div className="grid grid-cols-7 border-t border-line">
+                {gridDays.map((d) => {
+                  const list = items.filter((i) => (i.kind === 'event' || i.kind === 'task') && (isSameDay(inTz(i.start, tz), d) || (i.allDay && i.end && inTz(i.start, tz) <= d && inTz(i.end, tz) > d)))
+                  const sel = isSameDay(d, day), today = isSameDay(d, nowIn(tz)), inMonth = isSameMonth(d, day)
+                  const off = breaks.some((b) => format(d, 'yyyy-MM-dd') >= b.starts_on && format(d, 'yyyy-MM-dd') <= b.ends_on)
+                  return (
+                    <button key={d.toISOString()} onClick={() => setDay(d)} aria-label={format(d, 'EEEE, MMMM d')} aria-pressed={sel}
+                      className={clsx('flex min-h-[86px] min-w-0 flex-col items-stretch gap-0.5 border-b border-line px-0.5 pb-1 pt-1 text-left', !inMonth && 'opacity-40', sel && 'bg-soft')}>
+                      <span className={clsx('mx-auto flex h-7 w-7 items-center justify-center rounded-full text-[15px] font-semibold tabular-nums',
+                        today ? 'bg-accent text-accent-fg' : sel ? 'ring-2 ring-accent' : '', off && !today && 'text-muted')}>{format(d, 'd')}</span>
+                      {list.slice(0, 3).map((i) => {
+                        const c = memberById(i.memberId)?.color ?? 'var(--accent)'
+                        return (
+                          <span key={i.key} className="truncate rounded-[6px] px-1 py-px text-[10.5px] font-medium leading-tight"
+                            style={{ background: `color-mix(in srgb, ${c} 18%, transparent)`, color: `color-mix(in srgb, ${c} 75%, var(--ink))` }}>{i.title}</span>
+                        )
+                      })}
+                      {list.length > 3 && <span className="px-1 text-[10px] text-muted">+{list.length - 3} more</span>}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          ) : (
           <div className="card mb-4 p-3">
             <div className="mb-2 flex items-center justify-between">
               <button aria-label="Previous week" onClick={() => setDay(addDays(day, -7))} className="rounded-full p-2 hover:bg-soft"><ChevronLeft className="h-5 w-5" /></button>
-              <button onClick={() => setDay(nowIn(tz))} className="rounded-full px-3 py-1 text-sm font-medium hover:bg-soft">Today</button>
+              <div className="flex items-center gap-1">
+                <button onClick={() => setDay(nowIn(tz))} className="rounded-full px-3 py-1 text-sm font-medium hover:bg-soft">Today</button>
+                <button onClick={() => setMonth(true)} className="inline-flex items-center gap-1 rounded-full px-3 py-1 text-sm font-medium text-accent hover:bg-soft" aria-label="Show the whole month"><ChevronsUpDown className="h-4 w-4" />Month</button>
+              </div>
               <button aria-label="Next week" onClick={() => setDay(addDays(day, 7))} className="rounded-full p-2 hover:bg-soft"><ChevronRight className="h-5 w-5" /></button>
             </div>
             <div className="grid grid-cols-7 gap-1">
@@ -97,6 +149,8 @@ export default function CalendarPage() {
               })}
             </div>
           </div>
+
+          )}
 
           <div className="no-scrollbar -mx-5 mb-4 flex gap-2 overflow-x-auto px-5 pb-1">
             <Chip active={!memberFilter} onClick={() => setMemberFilter(null)}>Everyone</Chip>

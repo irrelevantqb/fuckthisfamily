@@ -2,7 +2,7 @@
 // into proposed tasks and events. It never changes anything; the app shows proposals for approval.
 // Uses Google Gemini's free tier (key in the GEMINI_API_KEY function secret).
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { cleanProposals, parseModelJson, RESPONSE_SCHEMA, systemPrompt, type AiMode, type Member } from "../_shared/ai.ts";
+import { cleanProposals, parseModelJson, RESPONSE_SCHEMA, systemPrompt, type AiMode, type Member, type Ref } from "../_shared/ai.ts";
 
 const env = (k: string, d = "") => Deno.env.get(k) ?? d;
 const GEMINI = env("GEMINI_API_BASE", "https://generativelanguage.googleapis.com");
@@ -60,25 +60,35 @@ Deno.serve(async (req) => {
     // what's coming up: tasks (with who / open) and everyone's commitments ("Busy" for private things)
     const now = new Date();
     const to = new Date(+now + 7 * 86400000).toISOString();
+    const to2 = new Date(+now + 21 * 86400000).toISOString(); // tasks and events: 3 weeks, so they can be moved
+    const refs: Record<string, Ref> = {};
     const from = new Date(+now - 12 * 3600000).toISOString();
     const name = (id: string | null) => members.find((m) => m.id === id)?.display_name ?? "someone";
     const [{ data: tasks }, { data: busy }] = await Promise.all([
-      sb.from("tasks").select("title, due_at, duration_min, status, assignee_member_id, help_wanted")
-        .eq("household_id", hid).gte("due_at", from).lte("due_at", to).not("status", "in", "(completed,cancelled)").order("due_at").limit(150),
+      sb.from("tasks").select("id, title, due_at, duration_min, status, assignee_member_id, help_wanted")
+        .eq("household_id", hid).gte("due_at", from).lte("due_at", to2).not("status", "in", "(completed,cancelled)").order("due_at").limit(150),
       sb.rpc("household_busy", { p_household: hid, p_from: from, p_to: to }),
     ]);
     const lines: string[] = [];
     for (const t of tasks ?? []) {
-      lines.push(`- Task: ${t.title}, ${fmt(t.due_at, tz)}, ${t.assignee_member_id ? `${name(t.assignee_member_id)} is doing it` : "nobody yet"}${t.status === "requested" ? " (asked, waiting)" : ""}${t.help_wanted ? " (needs help)" : ""}`);
+      const code = `T${Object.keys(refs).length + 1}`;
+      refs[code] = { type: "task", id: t.id, title: t.title, starts_at: t.due_at };
+      lines.push(`- [${code}] Task: ${t.title}, ${fmt(t.due_at, tz)}, ${t.assignee_member_id ? `${name(t.assignee_member_id)} is doing it` : "nobody yet"}${t.status === "requested" ? " (asked, waiting)" : ""}${t.help_wanted ? " (needs help)" : ""}`);
     }
     for (const b of (busy ?? []) as { member_id: string; source: string; title: string; starts_at: string; ends_at: string }[]) {
       if (b.source === "task") continue; // already listed above
       lines.push(`- ${name(b.member_id)}: ${b.title || "Busy"}, ${fmt(b.starts_at, tz)} to ${fmt(b.ends_at, tz)}`);
     }
     const nowText = new Intl.DateTimeFormat("en-US", { timeZone: tz, dateStyle: "full", timeStyle: "short" }).format(now);
-    const { data: ev } = await sb.from("calendar_events").select("title, starts_at, all_day, owner_member_id")
-      .eq("household_id", hid).is("owner_member_id", null).gte("starts_at", from).lte("starts_at", to).limit(80);
-    for (const e of ev ?? []) lines.push(`- Family event: ${e.title}, ${fmt(e.starts_at, tz, e.all_day)}`);
+    const { data: ev } = await sb.from("calendar_events").select("id, title, starts_at, all_day, owner_member_id, source")
+      .eq("household_id", hid).or(`owner_member_id.is.null,owner_member_id.eq.${me.id}`).gte("starts_at", from).lte("starts_at", to2).limit(80);
+    for (const e of ev ?? []) {
+      // Google-synced events are changed in Google Calendar, not here
+      if (e.source === "google") { lines.push(`- ${e.owner_member_id ? "Your" : "Family"} event: ${e.title}, ${fmt(e.starts_at, tz, e.all_day)} (from Google Calendar)`); continue; }
+      const code = `E${Object.keys(refs).filter((k) => k.startsWith("E")).length + 1}`;
+      refs[code] = { type: "event", id: e.id, title: e.title, starts_at: e.starts_at, all_day: e.all_day };
+      lines.push(`- [${code}] ${e.owner_member_id ? "Your" : "Family"} event: ${e.title}, ${fmt(e.starts_at, tz, e.all_day)}`);
+    }
 
     const parts: Record<string, unknown>[] = [];
     if (text.trim()) parts.push({ text: text.trim() });
@@ -87,13 +97,24 @@ Deno.serve(async (req) => {
       parts.push({ inline_data: { mime_type: media.mime, data: media.data } });
       if (!text.trim()) parts.push({ text: media.mime!.startsWith("audio") ? "Here is my voice note." : "Here is a photo. Find the dates and what's happening." });
     }
+    // earlier questions in this chat (text only, last 4), so follow-ups make sense
+    const past: Record<string, unknown>[] = [];
+    if (Array.isArray(body.history)) {
+      for (const h of (body.history as { you?: unknown; answer?: unknown; proposed?: unknown }[]).slice(-6)) {
+        if (typeof h?.you !== "string" || typeof h?.answer !== "string" || !h.you.trim() || !h.answer.trim()) continue;
+        const proposed = typeof h.proposed === "string" && h.proposed.trim() ? `\n(I suggested: ${h.proposed.slice(0, 600)})` : "";
+        past.push({ role: "user", parts: [{ text: h.you.slice(0, 500) }] });
+        past.push({ role: "model", parts: [{ text: JSON.stringify({ answer: h.answer.slice(0, 800) + proposed, proposals: [] }) }] });
+      }
+    }
+    const redo = body.redo === true;
     const r = await fetch(`${GEMINI}/v1beta/models/${MODEL}:generateContent`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-goog-api-key": env("GEMINI_API_KEY") },
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: systemPrompt({ now: nowText, tz, meName: me.display_name, members, context: lines.join("\n"), mode, forDate }) }] },
-        contents: [{ role: "user", parts }],
-        generationConfig: { responseMimeType: "application/json", responseSchema: RESPONSE_SCHEMA, temperature: 0.2, maxOutputTokens: 2048 },
+        contents: [...past, { role: "user", parts }],
+        generationConfig: { responseMimeType: "application/json", responseSchema: RESPONSE_SCHEMA, temperature: redo ? 0.7 : 0.2, maxOutputTokens: 2048 },
       }),
     });
     const g = await r.json().catch(() => ({}));
@@ -103,7 +124,7 @@ Deno.serve(async (req) => {
     }
     const out = (g?.candidates?.[0]?.content?.parts ?? []).map((p: { text?: string }) => p.text ?? "").join("");
     const parsed = parseModelJson(out);
-    const proposals = cleanProposals(parsed.proposals, { members, meId: me.id, tz, now, forDate })
+    const proposals = cleanProposals(parsed.proposals, { members, meId: me.id, tz, now, forDate, refs })
       .filter((p) => mode !== "import" || p.kind === "busy");
     return json({ answer: parsed.answer || (proposals.length ? "Here’s what I found. Check and approve:" : "I’m not sure."), proposals, left: quota.data });
   } catch (e) {

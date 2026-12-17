@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import clsx from 'clsx'
-import { ArrowUp, CalendarClock, CalendarPlus, Camera, Check, CheckSquare, Loader2, Mic, Pencil, ScanText, Sparkles, Square, Timer, X } from 'lucide-react'
+import { ArrowRight, ArrowUp, CalendarClock, CalendarSync, MessageSquarePlus, RotateCcw, CalendarPlus, Camera, Check, CheckSquare, Loader2, Mic, Pencil, ScanText, Sparkles, Square, Timer, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
@@ -11,13 +11,15 @@ import { useFnConfigured } from './CalendarSettings'
 import { callFunction, supabase } from '../lib/supabase'
 import { errorMessage, must } from '../lib/errors'
 import { resizeImage } from '../lib/images'
-import { DAY_NAMES, fmtWhen, localToIso, nowIn, todayStr } from '../lib/time'
+import { askMedia, setAskTurns, useAskTurns } from '../lib/askStore'
+import { DAY_NAMES, fmtWhen, localToIso, nowIn, timeLabel, todayStr } from '../lib/time'
 import { addDays, format, parseISO } from 'date-fns'
 
 type Who = string // 'me' | 'open' | 'everyone' | 'available' | member id
-interface Proposal { kind: 'task' | 'event' | 'busy'; end_time?: string | null; repeat_days?: number[] | null; from?: string | null; until?: string | null; title: string; date: string; time: string | null; duration_min: number; starts_at: string; all_day: boolean; who: Who; who_label: string; location: string | null; notes: string | null }
+interface Proposal { kind: 'task' | 'event' | 'busy' | 'change'; target?: { type: 'task' | 'event'; id: string; old_starts_at: string; old_title: string; all_day: boolean }; end_time?: string | null; repeat_days?: number[] | null; from?: string | null; until?: string | null; title: string; date: string; time: string | null; duration_min: number; starts_at: string; all_day: boolean; who: Who; who_label: string; location: string | null; notes: string | null }
 type Mode = 'ask' | 'import' | 'plan'
-interface Turn { id: number; mode: Mode; forDate?: string; replace?: boolean; you: string; photo?: string; voice?: boolean; answer?: string; proposals?: Proposal[]; error?: string; pending?: boolean; done?: Record<number, string> }
+interface Turn { id: number; mode: Mode; forDate?: string; replace?: boolean; you: string; photo?: string; voice?: boolean; answer?: string; proposals?: Proposal[]; error?: string; pending?: boolean; done?: Record<number, string>; saved?: number; declined?: Record<number, boolean>
+  /** what was sent, so Redo can ask again */ req?: { text?: string; hasMedia?: boolean } }
 
 const EXAMPLES = ['What’s happening tomorrow?', 'Who’s free Friday at 3pm?', 'Pick up Khang tomorrow at 3pm, ask everyone', 'Ngày mai có gì?']
 
@@ -28,19 +30,28 @@ const toBase64 = (b: Blob) => new Promise<string>((res, rej) => {
   r.readAsDataURL(b)
 })
 
+/** One line about what was suggested, so the AI can fix it when you correct it. */
+function describe(ps: Proposal[]) {
+  return ps.map((p) => p.kind === 'busy'
+    ? `busy "${p.title}" ${p.time}-${p.end_time}${p.repeat_days?.length ? ` weekly days ${p.repeat_days.join(',')} from ${p.from}${p.until ? ` until ${p.until}` : ''}` : ` on ${p.date}`}`
+    : p.kind === 'change' ? `move "${p.title}" to ${p.date} ${p.time ?? ''}` : `${p.kind} "${p.title}" ${p.date} ${p.time ?? ''} (${p.who_label})`).join('; ')
+}
+
 const tomorrow = (tz: string) => format(addDays(nowIn(tz), 1), 'yyyy-MM-dd')
 /** Plan today, or tomorrow once it's evening. */
 const planDay = (tz: string) => nowIn(tz).getHours() >= 18 ? tomorrow(tz) : todayStr(tz)
 const dayName = (d: string, tz: string) => d === todayStr(tz) ? 'today' : d === tomorrow(tz) ? 'tomorrow' : format(parseISO(d), 'EEE, MMM d')
 
 export default function AskPage() {
-  const { hid, tz } = useHH()
+  const { hid, tz, me } = useHH()
+  const storeKey = `${hid}:${me?.id ?? 'anon'}`
+  const turns = useAskTurns<Turn>(storeKey)
+  const setTurns = (fn: (x: Turn[]) => Turn[]) => setAskTurns<Turn>(storeKey, fn)
   const [params, setParams] = useSearchParams()
   const [mode, setMode] = useState<'ask' | 'import'>(params.get('import') ? 'import' : 'ask')
   const [forDate, setForDate] = useState(() => tomorrow(tz))
   const [replace, setReplace] = useState(false)
   const configured = useFnConfigured('ai')
-  const [turns, setTurns] = useState<Turn[]>([])
   const [text, setText] = useState('')
   const [rec, setRec] = useState<{ r: MediaRecorder; started: number } | null>(null)
   const [secs, setSecs] = useState(0)
@@ -54,20 +65,40 @@ export default function AskPage() {
     return () => clearInterval(t)
   }, [rec])
 
+  /** The last few answered questions, so follow-ups ("what about Saturday?") make sense. */
+  function history(before: number) {
+    return turns.filter((t) => t.id < before && t.answer && !t.error).slice(-6)
+      .map((t) => ({ you: (t.req?.text ?? t.you).slice(0, 500), answer: t.answer!.slice(0, 800), proposed: describe(t.proposals ?? []) }))
+  }
+  async function run(id: number, m: Mode, day: string | undefined, reqText: string | undefined, media: { mime: string; data: string } | undefined, redoOf?: string) {
+    try {
+      const note = redoOf ? `\n\n(Your earlier answer didn't work for me: "${redoOf.slice(0, 400)}". Please try again, differently.)` : ''
+      const base = reqText ?? (m === 'plan' ? `Plan my day for ${day ?? 'today'}.` : media ? (media.mime.startsWith('audio') ? 'Here is my voice note.' : 'Here is a photo.') : '')
+      const r = await callFunction<{ answer: string; proposals: Proposal[] }>('ai', {
+        household: hid, text: redoOf ? (base + note).slice(0, 2000) : reqText, media, redo: !!redoOf,
+        history: history(id), ...(m === 'ask' ? {} : { mode: m, for_date: day }),
+      })
+      setTurns((x) => x.map((t) => t.id === id ? { ...t, pending: false, error: undefined, answer: r.answer, proposals: r.proposals, done: {}, saved: undefined, declined: {} } : t))
+    } catch (e) {
+      setTurns((x) => x.map((t) => t.id === id ? { ...t, pending: false, error: errorMessage(e) } : t))
+    }
+  }
   async function ask(you: string, extra: { photo?: string; voice?: boolean; media?: { mime: string; data: string }; mode?: Mode; forDate?: string } = {}) {
     const id = Date.now()
     const m: Mode = extra.mode ?? mode
     const day = extra.forDate ?? (m === 'import' ? forDate : undefined)
-    setTurns((x) => [...x, { id, mode: m, forDate: day, replace: m === 'import' ? replace : false, you, photo: extra.photo, voice: extra.voice, pending: true }])
-    try {
-      const r = await callFunction<{ answer: string; proposals: Proposal[] }>('ai', {
-        household: hid, text: m === 'plan' ? undefined : extra.media ? text.trim() || undefined : you, media: extra.media,
-        ...(m !== 'ask' ? { mode: m, for_date: day } : {}),
-      })
-      setTurns((x) => x.map((t) => t.id === id ? { ...t, pending: false, answer: r.answer, proposals: r.proposals, done: {} } : t))
-    } catch (e) {
-      setTurns((x) => x.map((t) => t.id === id ? { ...t, pending: false, error: errorMessage(e) } : t))
-    }
+    const reqText = m === 'plan' ? undefined : extra.media ? text.trim() || undefined : you
+    if (extra.media) askMedia.set(id, extra.media)
+    setTurns((x) => [...x, { id, mode: m, forDate: day, replace: m === 'import' ? replace : false, you, photo: extra.photo, voice: extra.voice, pending: true, req: { text: reqText, hasMedia: !!extra.media } }])
+    await run(id, m, day, reqText, extra.media)
+  }
+  function redo(t: Turn) {
+    if (busy) return
+    const media = askMedia.get(t.id)
+    if (t.req?.hasMedia && !media) { toast.error('The photo or voice note isn’t on this phone anymore. Send it again.'); return }
+    const prev = t.answer
+    setTurns((x) => x.map((y) => y.id === t.id ? { ...y, pending: true, error: undefined } : y))
+    run(t.id, t.mode, t.forDate, t.req?.text ?? (t.mode === 'plan' ? undefined : t.you), media, prev || 'no answer')
   }
   function sendText(v = text) {
     if (!v.trim() || busy) return
@@ -78,7 +109,8 @@ export default function AskPage() {
     try {
       const small = await resizeImage(file, 1600)
       const data = await toBase64(small)
-      const url = URL.createObjectURL(small)
+      const thumb = await resizeImage(file, 480)
+      const url = `data:${thumb.type || 'image/jpeg'};base64,${await toBase64(thumb)}`
       const caption = text.trim()
       await ask(caption || (mode === 'import' ? `My schedule for ${dayName(forDate, tz)}` : 'What’s on this?'), { photo: url, media: { mime: small.type || 'image/jpeg', data } })
       setText('')
@@ -120,7 +152,8 @@ export default function AskPage() {
 
   return (
     <div className="flex min-h-[calc(100dvh-8rem)] flex-col">
-      <PageHeader title="Ask AI" subtitle="Questions, flyers, voice notes" back="/" />
+      <PageHeader title="Ask AI" subtitle="Questions, flyers, voice notes" back="/"
+        action={turns.length > 0 && <Button size="sm" variant="secondary" disabled={busy} onClick={() => { if (confirm('Start a new chat? This one will be cleared.')) { turns.forEach((t) => askMedia.delete(t.id)); setTurns(() => []) } }}><MessageSquarePlus className="h-4 w-4" />New chat</Button>} />
       <div className="flex-1 space-y-4">
         {mode === 'import' && (
           <Card className="space-y-3" >
@@ -166,9 +199,16 @@ export default function AskPage() {
             ) : (
               <>
                 {t.answer && <div className="glass max-w-[85%] whitespace-pre-line rounded-[20px] px-3.5 py-2 text-[15px]">{t.answer}</div>}
-                {!!t.proposals?.some((p) => p.kind === 'busy') && <ImportReview turn={t} />}
-                {!!t.proposals?.some((p) => p.kind !== 'busy') && <Proposals turn={t} onDone={(i, id) => setTurns((x) => x.map((y) => y.id === t.id ? { ...y, done: { ...y.done, [i]: id } } : y))} />}
+                {!!t.proposals?.some((p) => p.kind === 'busy') && <ImportReview key={`${t.id}-${t.answer}`} turn={t} onSaved={(n) => setTurns((x) => x.map((y) => y.id === t.id ? { ...y, saved: n } : y))}
+                  onDecline={(v) => setTurns((x) => x.map((y) => y.id === t.id ? { ...y, declined: { ...y.declined, [-1]: v } } : y))} />}
+                {!!t.proposals?.some((p) => p.kind !== 'busy') && <Proposals key={`${t.id}-${t.answer}`} turn={t} onDone={(i, id) => setTurns((x) => x.map((y) => y.id === t.id ? { ...y, done: { ...y.done, [i]: id } } : y))}
+                  onDecline={(i, v) => setTurns((x) => x.map((y) => y.id === t.id ? { ...y, declined: { ...y.declined, [i]: v } } : y))} />}
               </>
+            )}
+            {!t.pending && (
+              <button onClick={() => redo(t)} disabled={busy} className="inline-flex items-center gap-1.5 rounded-full px-2 py-1 text-sm font-medium text-muted active:bg-soft disabled:opacity-40" aria-label={`Redo: ${t.you}`}>
+                <RotateCcw className="h-3.5 w-3.5" />{t.error ? 'Try again' : 'Redo'}
+              </button>
             )}
           </div>
         ))}
@@ -176,6 +216,12 @@ export default function AskPage() {
       </div>
 
       <div className="sticky bottom-24 z-30 -mx-5 mt-4 rounded-b-[28px] bg-canvas/85 px-5 pb-2 pt-3 backdrop-blur-xl">
+        {turns.length > 0 && mode === 'ask' && !rec && (
+          <div className="no-scrollbar mb-2 flex gap-2 overflow-x-auto">
+            <button onClick={() => setMode('import')} className="glass inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-medium"><ScanText className="h-3.5 w-3.5 text-accent" />Import my schedule</button>
+            <button disabled={busy} onClick={() => { const d = planDay(tz); ask(`Plan my day (${dayName(d, tz)})`, { mode: 'plan', forDate: d }) }} className="glass inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-medium disabled:opacity-40"><CalendarClock className="h-3.5 w-3.5 text-accent" />Plan my day</button>
+          </div>
+        )}
         <div className="flex items-end gap-2">
           <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) sendPhoto(f); e.target.value = '' }} />
           <button aria-label="Snap a flyer" disabled={busy || !!rec} onClick={() => fileRef.current?.click()} className="glass flex h-11 w-11 shrink-0 items-center justify-center rounded-full disabled:opacity-40"><Camera className="h-5 w-5" /></button>
@@ -201,26 +247,26 @@ export default function AskPage() {
   )
 }
 
-function Proposals({ turn, onDone }: { turn: Turn; onDone: (i: number, id: string) => void }) {
+function Proposals({ turn, onDone, onDecline }: { turn: Turn; onDone: (i: number, id: string) => void; onDecline: (i: number, v: boolean) => void }) {
   const ps = turn.proposals ?? []
-  const left = ps.map((_, i) => i).filter((i) => ps[i].kind !== 'busy' && !turn.done?.[i])
+  const left = ps.map((_, i) => i).filter((i) => ps[i].kind !== 'busy' && !turn.done?.[i] && !turn.declined?.[i])
   const approvers = useRef<Record<number, () => Promise<void>>>({})
   const [all, setAll] = useState(false)
   return (
     <div className="space-y-2">
-      {ps.map((p, i) => p.kind === 'busy' ? null : <ProposalCard key={i} p={p} doneId={turn.done?.[i]} register={(f) => { approvers.current[i] = f }} onDone={(id) => onDone(i, id)} />)}
+      {ps.map((p, i) => p.kind === 'busy' ? null : <ProposalCard key={i} p={p} doneId={turn.done?.[i]} declined={!!turn.declined?.[i]} onDecline={(v) => onDecline(i, v)} register={(f) => { approvers.current[i] = f }} onDone={(id) => onDone(i, id)} />)}
       {left.length > 1 && (
         <Button className="w-full" variant="secondary" loading={all} onClick={async () => {
           setAll(true)
           for (const i of left) { try { await approvers.current[i]?.() } catch { /* card shows its own error */ } }
           setAll(false)
-        }}>Approve all {left.length}</Button>
+        }}>Accept all {left.length}</Button>
       )}
     </div>
   )
 }
 
-function ProposalCard({ p: initial, doneId, register, onDone }: { p: Proposal; doneId?: string; register: (f: () => Promise<void>) => void; onDone: (id: string) => void }) {
+function ProposalCard({ p: initial, doneId, declined, onDecline, register, onDone }: { p: Proposal; doneId?: string; declined: boolean; onDecline: (v: boolean) => void; register: (f: () => Promise<void>) => void; onDone: (id: string) => void }) {
   const { hid, tz, me, members } = useHH()
   const qc = useQueryClient()
   const [p, setP] = useState(initial)
@@ -233,7 +279,22 @@ function ProposalCard({ p: initial, doneId, register, onDone }: { p: Proposal; d
     setBusy(true)
     try {
       const starts = p.date ? localToIso(p.date, p.time ?? '00:00', tz) : p.starts_at
-      if (p.kind === 'task') {
+      if (p.kind === 'change' && p.target) {
+        const tg = p.target
+        if (tg.type === 'task') {
+          const cur = must(await supabase.from('tasks').select('version').eq('id', tg.id).single()) as { version: number }
+          must(await supabase.rpc('update_task', { p_task: tg.id, p_expected_version: cur.version, p_patch: { due_at: starts } }))
+          onDone(`/tasks/${tg.id}`)
+        } else {
+          const cur = must(await supabase.from('calendar_events').select('version, starts_at, ends_at').eq('id', tg.id).single()) as { version: number; starts_at: string; ends_at: string }
+          const len = +new Date(cur.ends_at) - +new Date(cur.starts_at)
+          const startIso = tg.all_day ? localToIso(p.date, '00:00', tz) : starts
+          const rows = must(await supabase.from('calendar_events').update({ starts_at: startIso, ends_at: new Date(+new Date(startIso) + len).toISOString() })
+            .eq('id', tg.id).eq('version', cur.version).select()) as unknown[]
+          if (!rows.length) throw new Error('Someone just changed this event. Ask again to see the latest.')
+          onDone('/calendar')
+        }
+      } else if (p.kind === 'task') {
         const group = p.who === 'everyone' || p.who === 'available'
         const mode = p.who === 'me' ? 'self' : p.who === 'open' || group ? 'open' : 'request'
         const id = must(await supabase.rpc('create_task', {
@@ -255,14 +316,14 @@ function ProposalCard({ p: initial, doneId, register, onDone }: { p: Proposal; d
     } catch (e) { toast.error(errorMessage(e)); throw e } finally { setBusy(false) }
   }
   register(approve)
-  const Icon = p.kind === 'task' ? CheckSquare : CalendarPlus
+  const Icon = p.kind === 'change' ? CalendarSync : p.kind === 'task' ? CheckSquare : CalendarPlus
   const when = p.time ? fmtWhen(localToIso(p.date, p.time, tz), tz) : `${fmtWhen(localToIso(p.date, '12:00', tz), tz).replace(/,?\s*\d{1,2}:\d{2}\s*[AP]M/i, '')} · ${p.kind === 'task' ? 'any time' : 'all day'}`
   const whoLabel = p.kind === 'event' ? (p.who === 'me' ? 'Your calendar' : 'Family calendar')
     : p.who === 'me' ? 'You' : p.who === 'open' ? 'Anyone can take it' : p.who === 'everyone' ? 'Ask everyone' : p.who === 'available' ? 'Ask whoever’s free'
     : `Ask ${members.find((m) => m.id === p.who)?.display_name ?? 'them'}`
 
   return (
-    <div className={clsx('card py-3.5', doneId && 'opacity-70')}>
+    <div className={clsx('card py-3.5', (doneId || declined) && 'opacity-70')} data-testid="proposal">
       <div className="flex items-start gap-3">
         <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-soft"><Icon className="h-4 w-4" /></span>
         <div className="min-w-0 flex-1">
@@ -273,7 +334,7 @@ function ProposalCard({ p: initial, doneId, register, onDone }: { p: Proposal; d
                 <input type="date" className="input" value={p.date} onChange={(e) => setP({ ...p, date: e.target.value })} aria-label="Date" />
                 <input type="time" className="input" value={p.time ?? ''} onChange={(e) => setP({ ...p, time: e.target.value || null, all_day: !e.target.value })} aria-label="Time" />
               </div>
-              {p.kind === 'task' ? (
+              {p.kind === 'change' ? null : p.kind === 'task' ? (
                 <select className="input" value={p.who} onChange={(e) => setP({ ...p, who: e.target.value })} aria-label="Who">
                   <option value="me">I’ll do it</option><option value="open">Anyone can take it</option>
                   <option value="everyone">Ask everyone</option><option value="available">Ask whoever’s free</option>
@@ -287,23 +348,31 @@ function ProposalCard({ p: initial, doneId, register, onDone }: { p: Proposal; d
             </div>
           ) : (
             <>
-              <div className="font-semibold">{p.title}</div>
-              <div className="text-sm text-muted">{when}{p.location ? ` · ${p.location}` : ''}</div>
-              <div className="text-sm text-muted">{p.kind === 'task' ? 'Task' : 'Event'} · {whoLabel}</div>
+              <div className={clsx('font-semibold', declined && 'line-through')}>{p.title}</div>
+              {p.kind === 'change' && p.target ? (
+                <div className="text-sm text-muted">
+                  <span className="line-through">{p.target.all_day ? fmtWhen(p.target.old_starts_at, tz).replace(/,?\s*\d{1,2}:\d{2}\s*[AP]M/i, '') : fmtWhen(p.target.old_starts_at, tz)}</span>
+                  <ArrowRight className="mx-1 inline h-3.5 w-3.5" /><b className="font-semibold text-ink">{p.target.all_day ? when.replace(/ · all day$/, '') : when}</b>
+                  <div>Move {p.target.type === 'task' ? 'task' : 'event'}</div>
+                </div>
+              ) : (
+                <>
+                  <div className="text-sm text-muted">{when}{p.location ? ` · ${p.location}` : ''}</div>
+                  <div className="text-sm text-muted">{p.kind === 'task' ? 'Task' : 'Event'} · {whoLabel}</div>
+                </>
+              )}
             </>
           )}
         </div>
       </div>
-      <div className="mt-3 flex gap-2">
-        {doneId ? (
-          <Link to={doneId} className="inline-flex items-center gap-1.5 text-sm font-semibold"><Check className="h-4 w-4" />Added · Open</Link>
-        ) : (
-          <>
-            <Button size="sm" variant="secondary" onClick={() => setEdit(!edit)}><Pencil className="h-3.5 w-3.5" />{edit ? 'Done' : 'Edit'}</Button>
-            <Button size="sm" onClick={() => approve().catch(() => {})} loading={busy} disabled={!p.title.trim() || !p.date}>Approve</Button>
-          </>
-        )}
-      </div>
+      {doneId ? (
+        <Link to={doneId} className="mt-3 inline-flex items-center gap-1.5 text-sm font-semibold"><Check className="h-4 w-4" />{p.kind === 'change' ? 'Moved' : 'Added'} · Open</Link>
+      ) : declined ? (
+        <div className="mt-3 flex items-center gap-3 text-sm text-muted">Declined<button className="font-semibold text-accent" onClick={() => onDecline(false)}>Undo</button></div>
+      ) : (
+        <AcceptBar busy={busy} disabled={!p.title.trim() || !p.date} editing={edit}
+          onAccept={() => approve().catch(() => {})} onAdjust={() => setEdit(!edit)} onDecline={() => { setEdit(false); onDecline(true) }} />
+      )}
     </div>
   )
 }
@@ -312,14 +381,16 @@ type Item = Proposal & { on: boolean }
 const toHHMM = (t: string | null | undefined) => (t ?? '').slice(0, 5)
 
 /** Busy times the AI read from a photo, text or day plan: check, edit, untick, then save them to my schedule in one go. */
-function ImportReview({ turn }: { turn: Turn }) {
+function ImportReview({ turn, onSaved, onDecline }: { turn: Turn; onSaved: (n: number) => void; onDecline: (v: boolean) => void }) {
   const { hid, tz } = useHH()
   const qc = useQueryClient()
   const [items, setItems] = useState<Item[]>(() => (turn.proposals ?? []).filter((p) => p.kind === 'busy').map((p) => ({ ...p, on: true })))
   const [date, setDate] = useState(turn.forDate ?? todayStr(tz))
   const [replace, setReplace] = useState(!!turn.replace)
   const [saving, setSaving] = useState(false)
-  const [saved, setSaved] = useState<number | null>(null)
+  const [adjust, setAdjust] = useState(false)
+  const declined = !!turn.declined?.[-1]
+  const [saved, setSaved] = useState<number | null>(turn.saved ?? null)
   const chosen = items.filter((i) => i.on && i.title.trim() && i.time && i.end_time)
   const set = (k: number, patch: Partial<Item>) => setItems((x) => x.map((it, i) => i === k ? { ...it, ...patch } : it))
 
@@ -334,6 +405,7 @@ function ImportReview({ turn }: { turn: Turn }) {
       })) as number
       ;['blocks', 'schedules', 'busy', 'suggest', 'available-now'].forEach((k) => qc.invalidateQueries({ queryKey: [k] }))
       setSaved(n)
+      onSaved(n)
       toast.success(`Added ${n} to your schedule`)
     } catch (e) { toast.error(errorMessage(e)) } finally { setSaving(false) }
   }
@@ -344,7 +416,7 @@ function ImportReview({ turn }: { turn: Turn }) {
       <p className="font-semibold">{isPlan ? 'Suggested focus blocks' : 'Your schedule'}</p>
       {!isPlan && (
         <label className="block"><span className="label">For which day?</span>
-          <input type="date" className="input" value={date} disabled={saved !== null} onChange={(e) => e.target.value && setDate(e.target.value)} aria-label="For which day" />
+          <input type="date" className="input" value={date} disabled={saved !== null || declined} onChange={(e) => e.target.value && setDate(e.target.value)} aria-label="For which day" />
         </label>
       )}
       <ul className="space-y-2">
@@ -353,35 +425,52 @@ function ImportReview({ turn }: { turn: Turn }) {
           return (
             <li key={k} className={clsx('rounded-2xl bg-soft p-3', !it.on && 'opacity-50')}>
               <div className="flex items-center gap-2">
-                <input type="checkbox" checked={it.on} disabled={saved !== null} onChange={(e) => set(k, { on: e.target.checked })} aria-label={`Include ${it.title}`} className="h-5 w-5 accent-[var(--accent)]" />
-                <input className="min-w-0 flex-1 bg-transparent font-semibold outline-none" value={it.title} disabled={saved !== null} maxLength={120} onChange={(e) => set(k, { title: e.target.value })} aria-label="Title" />
+                {adjust && <input type="checkbox" checked={it.on} onChange={(e) => set(k, { on: e.target.checked })} aria-label={`Include ${it.title}`} className="h-5 w-5 accent-[var(--accent)]" />}
+                {adjust ? <input className="input !min-h-9 min-w-0 flex-1 !rounded-xl !px-2.5 !py-1 font-semibold" value={it.title} maxLength={120} onChange={(e) => set(k, { title: e.target.value })} aria-label="Title" />
+                  : <span className={clsx('min-w-0 flex-1 font-semibold', (!it.on || declined) && 'line-through')}>{it.title}</span>}
               </div>
-              <div className="mt-2 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 pl-7 text-sm">
-                <input type="time" className="input !min-h-9 min-w-0 !rounded-xl !px-1.5 !py-1 !text-[13px] tabular-nums" value={toHHMM(it.time)} disabled={saved !== null} onChange={(e) => set(k, { time: e.target.value })} aria-label={`${it.title} start`} />
+              {adjust ? <div className="mt-2 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 pl-7 text-sm">
+                <input type="time" className="input !min-h-9 min-w-0 !rounded-xl !px-1.5 !py-1 !text-[13px] tabular-nums" value={toHHMM(it.time)} onChange={(e) => set(k, { time: e.target.value })} aria-label={`${it.title} start`} />
                 <span className="text-muted">to</span>
-                <input type="time" className="input !min-h-9 min-w-0 !rounded-xl !px-1.5 !py-1 !text-[13px] tabular-nums" value={toHHMM(it.end_time)} disabled={saved !== null} onChange={(e) => set(k, { end_time: e.target.value })} aria-label={`${it.title} end`} />
-              </div>
-              <p className="mt-1.5 pl-7 text-xs text-muted">
+                <input type="time" className="input !min-h-9 min-w-0 !rounded-xl !px-1.5 !py-1 !text-[13px] tabular-nums" value={toHHMM(it.end_time)} onChange={(e) => set(k, { end_time: e.target.value })} aria-label={`${it.title} end`} />
+              </div> : <p className="mt-0.5 text-sm">{timeLabel(toHHMM(it.time))} – {timeLabel(toHHMM(it.end_time))}</p>}
+              <p className={clsx('mt-1 text-xs text-muted', adjust && 'pl-7')}>
                 {weekly
                   ? `Weekly · ${it.repeat_days!.map((d) => DAY_NAMES[d]).join(', ')}${it.from ? ` · from ${format(parseISO(it.from), 'MMM d')}` : ''}${it.until ? ` · until ${format(parseISO(it.until), 'MMM d')}` : ''}`
                   : `One time · ${isPlan || !it.date || it.date === turn.forDate ? dayName(date, tz) : dayName(it.date, tz)}`}
               </p>
               {isPlan && saved !== null && it.on && /focus/i.test(it.title) && (
-                <Link to="/focus" className="mt-2 ml-7 inline-flex items-center gap-1.5 text-sm font-semibold text-accent"><Timer className="h-4 w-4" />Start focus</Link>
+                <Link to="/focus" className="mt-2 inline-flex items-center gap-1.5 text-sm font-semibold text-accent"><Timer className="h-4 w-4" />Start focus</Link>
               )}
             </li>
           )
         })}
       </ul>
-      {!isPlan && <Toggle checked={replace} onChange={setReplace} label={`Clear my other busy times ${dayName(date, tz) === 'today' || dayName(date, tz) === 'tomorrow' ? dayName(date, tz) : 'that day'} first`} description="Only one-time busy times on that day. Weekly schedules stay." />}
+      {!isPlan && saved === null && !declined && <Toggle checked={replace} onChange={setReplace} label={`Clear my other busy times ${dayName(date, tz) === 'today' || dayName(date, tz) === 'tomorrow' ? dayName(date, tz) : 'that day'} first`} description="Only one-time busy times on that day. Weekly schedules stay." />}
       {saved !== null ? (
         <Link to="/schedule" className="inline-flex items-center gap-1.5 text-sm font-semibold"><Check className="h-4 w-4" />Added {saved} · See my schedule</Link>
+      ) : declined ? (
+        <div className="flex items-center gap-3 text-sm text-muted">Declined<button className="font-semibold text-accent" onClick={() => onDecline(false)}>Undo</button></div>
       ) : (
-        <Button className="w-full" loading={saving} disabled={!chosen.length} onClick={save}>
-          {isPlan ? 'Add focus blocks to my schedule' : `Add ${chosen.length} to my schedule`}
-        </Button>
+        <AcceptBar busy={saving} disabled={!chosen.length} editing={adjust} acceptLabel={chosen.length > 1 ? `Accept ${chosen.length}` : 'Accept'}
+          onAccept={save} onAdjust={() => setAdjust(!adjust)} onDecline={() => { setAdjust(false); onDecline(true) }} />
       )}
-      <p className="text-xs text-muted">Your family sees these as busy times. Nothing is saved until you tap Add.</p>
+      <p className="text-xs text-muted">Your family sees these as busy times. Nothing is saved until you tap Accept.</p>
+    </div>
+  )
+}
+
+/** "Is this correct?" with Accept / Adjust / Decline, under every suggestion. */
+function AcceptBar({ busy, disabled, editing, onAccept, onAdjust, onDecline, acceptLabel = 'Accept' }:
+  { busy?: boolean; disabled?: boolean; editing: boolean; onAccept: () => void; onAdjust: () => void; onDecline: () => void; acceptLabel?: string }) {
+  return (
+    <div className="mt-3 border-t border-line pt-3">
+      <p className="mb-2 text-sm font-medium">{editing ? 'Change anything above, then accept.' : 'Is this correct?'}</p>
+      <div className="grid grid-cols-[1.3fr_1fr_1fr] gap-2">
+        <Button size="sm" onClick={onAccept} loading={busy} disabled={disabled}><Check className="h-4 w-4" />{acceptLabel}</Button>
+        <Button size="sm" variant="secondary" onClick={onAdjust} aria-pressed={editing}><Pencil className="h-3.5 w-3.5" />{editing ? 'Done' : 'Adjust'}</Button>
+        <Button size="sm" variant="ghost" onClick={onDecline}><X className="h-4 w-4" />Decline</Button>
+      </div>
     </div>
   )
 }

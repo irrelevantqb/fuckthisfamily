@@ -166,3 +166,14 @@
 
 ## Plan my day (Ask AI)
 - Plans today (or tomorrow after 6 PM) around your classes, shifts and tasks and suggests 1–4 focus blocks. Add them to your schedule, then tap **Start focus** when it's time.
+
+## Ask AI chat
+- The chat is kept on your phone: leave the screen or close the app and it's still there. An answer that arrives after you leave lands in the chat. **New chat** clears it.
+- It remembers your last few questions and what it suggested, so a follow-up like "it's only Mondays and Wednesdays" fixes the earlier suggestion.
+- **Redo** under any answer asks again (and tells the AI the last answer didn't work). Photos and voice notes can be redone until you close the app.
+- Every suggestion asks **Is this correct?** with **Accept**, **Adjust** (edit first) and **Decline** (with Undo). Nothing is saved until you accept.
+- **Move things**: "the vet appointment got moved to Friday" suggests moving that task or calendar event (the old and new time are shown). Accept moves it, and the person doing a task is told as usual. Events from Google Calendar are changed in Google Calendar.
+- **Import my schedule** and **Plan my day** stay available as buttons above the message box.
+
+## Calendar month view
+- On the Calendar, **Month** expands the week strip into the whole month, with event and task names on each day (like Apple Calendar). Tap a day to see its list below; **Week** collapses it. Your choice is remembered.

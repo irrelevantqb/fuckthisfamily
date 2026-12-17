@@ -3,8 +3,10 @@ import { zonedTime } from "./gcal.ts";
 
 export type Member = { id: string; display_name: string; kind: string; has_login: boolean };
 export type Who = "me" | "open" | "everyone" | "available" | string;
+/** An existing task or calendar event the AI may suggest moving, by its short code ([T1], [E2]). */
+export type Ref = { type: "task" | "event"; id: string; title: string; starts_at: string; all_day?: boolean };
 export type Proposal = {
-  kind: "task" | "event" | "busy";
+  kind: "task" | "event" | "busy" | "change";
   title: string;
   date: string;
   time: string | null;
@@ -20,6 +22,8 @@ export type Proposal = {
   repeat_days?: number[] | null; // weekly on these days (0 = Sunday); null = one day
   from?: string | null;          // weekly: first day
   until?: string | null;         // weekly: last day (inclusive)
+  /** change only: the existing item to move, and where it was */
+  target?: { type: "task" | "event"; id: string; old_starts_at: string; old_title: string; all_day: boolean };
 };
 export type AiMode = "ask" | "import" | "plan";
 
@@ -33,7 +37,8 @@ export const RESPONSE_SCHEMA = {
       items: {
         type: "OBJECT",
         properties: {
-          kind: { type: "STRING", enum: ["task", "event", "busy"] },
+          kind: { type: "STRING", enum: ["task", "event", "busy", "change"] },
+          ref: { type: "STRING", description: "change only: the code of the existing item, like T3 or E2" },
           title: { type: "STRING" },
           date: { type: "STRING", description: "YYYY-MM-DD" },
           time: { type: "STRING", description: "HH:MM 24-hour, or empty for all day / any time" },
@@ -64,7 +69,9 @@ export function systemPrompt(o: { now: string; tz: string; meName: string; membe
     "",
     "Rules:",
     "- Answer questions only from the information above. If you don't know, say so.",
-    "- When the person wants something done, added or remembered, put it in proposals. Never claim you added, assigned or changed anything: the person approves proposals first.",
+    "- When the person wants something done, added, moved or remembered, put it in proposals. NEVER say you added, saved, assigned, moved or changed anything: nothing happens until the person taps Accept. Say what you suggest instead, e.g. \"Here's Viet Club on Mondays and Wednesdays from Jan 4 — is this correct?\"",
+    "- This is a conversation. If the person corrects or adds to something you suggested earlier (\"only Mondays and Wednesdays\", \"make it 3pm\"), return the whole corrected proposal again.",
+    "- kind 'change' = move an EXISTING task or event (codes like [T3] or [E2] above) to a new date/time, e.g. \"the vet appointment got moved to Friday\". Set ref to its code, title to its title, date and time to the NEW date and time (keep the old time if only the day changes). Never use 'change' for something not in the list; never invent codes.",
     "- kind 'task' = something someone must do (pickups, errands, chores, forms). kind 'event' = something happening on the calendar (school events, appointments, games, holidays).",
     "- For a photo of a flyer or schedule, propose one item per date. For a voice note, follow what was said.",
     "- who: 'me' if they will do it, a family member's name if they asked that person, 'everyone' to ask everyone, 'free' to ask whoever is free, 'open' if not said. Events: 'me' for their own, 'open' for family-wide.",
@@ -105,19 +112,38 @@ export function matchWho(raw: string | undefined, members: Member[], meId: strin
 }
 
 /** Keep only well-formed proposals inside a sensible window; fill defaults. */
-export function cleanProposals(raw: unknown, o: { members: Member[]; meId: string; tz: string; now: Date; forDate?: string }): Proposal[] {
+export function cleanProposals(raw: unknown, o: { members: Member[]; meId: string; tz: string; now: Date; forDate?: string; refs?: Record<string, Ref> }): Proposal[] {
   if (!Array.isArray(raw)) return [];
   const out: Proposal[] = [];
   for (const p of raw.slice(0, 20)) {
     if (!p || typeof p !== "object") continue;
     const r = p as Record<string, unknown>;
-    const kind = r.kind === "event" ? "event" : r.kind === "task" ? "task" : r.kind === "busy" ? "busy" : null;
+    const kind = r.kind === "event" ? "event" : r.kind === "task" ? "task" : r.kind === "busy" ? "busy" : r.kind === "change" ? "change" : null;
     const title = typeof r.title === "string" ? r.title.trim().slice(0, 200) : "";
     const isDay = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
     const date = isDay(r.date) ? r.date : kind === "busy" ? (isDay(r.from) ? r.from : o.forDate ?? null) : null;
     if (!kind || !title || !date) continue;
     const t = typeof r.time === "string" ? r.time.trim() : "";
     const time = HHMM.test(t) ? t.padStart(5, "0") : null;
+    if (kind === "change") {
+      const code = typeof r.ref === "string" ? r.ref.replace(/[^A-Za-z0-9]/g, "").toUpperCase() : "";
+      const ref = o.refs?.[code];
+      if (!ref) continue;
+      const allDay = !!ref.all_day;
+      // only the day changed: keep the old time of day
+      const keep = new Intl.DateTimeFormat("en-GB", { timeZone: o.tz, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(ref.starts_at));
+      const newTime = allDay ? null : time ?? keep;
+      const starts = zonedTime(date, newTime ?? "00:00", o.tz);
+      const ms = +new Date(starts);
+      if (isNaN(ms) || ms < +o.now - 2 * 86400000 || ms > +o.now + 400 * 86400000 || ms === +new Date(ref.starts_at)) continue;
+      if (out.some((x) => x.target?.id === ref.id)) continue;
+      out.push({
+        kind, title: ref.title, date, time: newTime, duration_min: 0, starts_at: starts, all_day: allDay,
+        who: "me", who_label: ref.type === "task" ? "Move task" : "Move event", location: null, notes: null,
+        target: { type: ref.type, id: ref.id, old_starts_at: ref.starts_at, old_title: ref.title, all_day: allDay },
+      });
+      continue;
+    }
     if (kind === "busy") {
       const e = typeof r.end_time === "string" ? r.end_time.trim() : "";
       if (!time) continue;

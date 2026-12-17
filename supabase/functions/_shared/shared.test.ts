@@ -97,4 +97,21 @@ describe('AI proposals', () => {
     expect(out[2].duration_min).toBe(240)
     expect(out[3]).toMatchObject({ date: '2027-01-04', from: '2027-01-04', repeat_days: [1, 3], until: null, who_label: 'Your weekly schedule' })
   })
+  it('moves an existing task or event by its code; ignores unknown codes', () => {
+    const now = new Date('2026-12-16T20:00:00Z')
+    const refs = {
+      T1: { type: 'task' as const, id: 'task-vet', title: 'Take dog to vet', starts_at: '2026-12-17T20:00:00.000Z' }, // Thu 12:00 PM
+      E1: { type: 'event' as const, id: 'ev-1', title: 'Recital', starts_at: '2026-12-19T00:00:00.000Z', all_day: true },
+    }
+    const out = cleanProposals([
+      { kind: 'change', ref: 'T1', title: 'whatever', date: '2026-12-18' },                 // only the day: keep 12:00
+      { kind: 'change', ref: '[E1]', title: 'Recital', date: '2026-12-20', time: '18:00' }, // all-day stays all-day
+      { kind: 'change', ref: 'T9', title: 'Made up', date: '2026-12-18' },
+      { kind: 'change', ref: 'T1', title: 'dupe', date: '2026-12-19' },
+    ], { members, meId: 'm1', tz: TZ, now, refs })
+    expect(out).toHaveLength(2)
+    expect(out[0]).toMatchObject({ kind: 'change', title: 'Take dog to vet', date: '2026-12-18', time: '12:00', starts_at: '2026-12-18T20:00:00.000Z',
+      target: { type: 'task', id: 'task-vet', old_starts_at: '2026-12-17T20:00:00.000Z' } })
+    expect(out[1]).toMatchObject({ time: null, all_day: true, target: { type: 'event', id: 'ev-1' } })
+  })
 })
