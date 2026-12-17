@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { eventHash, planExport, toGoogleEvent, toImportRow, zonedTime } from './gcal.ts'
-import { cleanProposals, matchWho, parseModelJson } from './ai.ts'
+import { cleanProposals, matchWho, parseModelJson, rangeEnd, weeklyDays } from './ai.ts'
 
 const TZ = 'America/Los_Angeles'
 
@@ -113,5 +113,25 @@ describe('AI proposals', () => {
     expect(out[0]).toMatchObject({ kind: 'change', title: 'Take dog to vet', date: '2026-12-18', time: '12:00', starts_at: '2026-12-18T20:00:00.000Z',
       target: { type: 'task', id: 'task-vet', old_starts_at: '2026-12-17T20:00:00.000Z' } })
     expect(out[1]).toMatchObject({ time: null, all_day: true, target: { type: 'event', id: 'ev-1' } })
+  })
+  it('keeps the end time that was said, even when the model leaves it out', () => {
+    expect(rangeEnd('14:30', 'viet club 2:30-4:30')).toBe('16:30')
+    expect(rangeEnd('14:30', 'from 14:30 to 16:30')).toBe('16:30')
+    expect(rangeEnd('09:00', '9am-5pm classes')).toBe('17:00')
+    expect(rangeEnd('11:30', 'lunch 11:30-1:30')).toBe('13:30')
+    expect(rangeEnd('14:30', 'at 2:30')).toBeNull()
+    expect(weeklyDays('Viet Club on Mondays and Wednesdays starting January 3')).toEqual([1, 3])
+    expect(weeklyDays('practice every Friday')).toEqual([5])
+    expect(weeklyDays('on Monday at 3')).toEqual([])
+    const now = new Date('2026-12-16T20:00:00Z')
+    // the voice-note case: the answer says it all, the fields don't
+    const out = cleanProposals([{ kind: 'busy', title: 'Viet Club', date: '2027-01-03', time: '14:30' }],
+      { members, meId: 'm1', tz: TZ, now, hints: "Here's Viet Club on Mondays and Wednesdays starting January 3 from 14:30 to 16:30 — is this correct?" })
+    expect(out[0]).toMatchObject({ end_time: '16:30', repeat_days: [1, 3], from: '2027-01-03' })
+    const ev = cleanProposals([{ kind: 'event', title: 'Recital', date: '2026-12-18', time: '14:30', end_time: '' }],
+      { members, meId: 'm1', tz: TZ, now, hints: 'recital friday 2:30-4:30' })
+    expect(ev[0]).toMatchObject({ duration_min: 120, end_time: '16:30' })
+    const ev2 = cleanProposals([{ kind: 'event', title: 'Game', date: '2026-12-18', time: '10:00', end_time: '12:15' }], { members, meId: 'm1', tz: TZ, now })
+    expect(ev2[0].duration_min).toBe(135)
   })
 })

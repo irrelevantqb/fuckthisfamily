@@ -283,11 +283,11 @@ function ProposalCard({ p: initial, doneId, declined, onDecline, register, onDon
         const tg = p.target
         if (tg.type === 'task') {
           const cur = must(await supabase.from('tasks').select('version').eq('id', tg.id).single()) as { version: number }
-          must(await supabase.rpc('update_task', { p_task: tg.id, p_expected_version: cur.version, p_patch: { due_at: starts } }))
+          must(await supabase.rpc('update_task', { p_task: tg.id, p_expected_version: cur.version, p_patch: p.end_time && p.time ? { due_at: starts, duration_min: Math.min(span(p.time, p.end_time), 720) } : { due_at: starts } }))
           onDone(`/tasks/${tg.id}`)
         } else {
           const cur = must(await supabase.from('calendar_events').select('version, starts_at, ends_at').eq('id', tg.id).single()) as { version: number; starts_at: string; ends_at: string }
-          const len = +new Date(cur.ends_at) - +new Date(cur.starts_at)
+          const len = p.end_time && p.time && !tg.all_day ? span(p.time, p.end_time) * 60000 : +new Date(cur.ends_at) - +new Date(cur.starts_at)
           const startIso = tg.all_day ? localToIso(p.date, '00:00', tz) : starts
           const rows = must(await supabase.from('calendar_events').update({ starts_at: startIso, ends_at: new Date(+new Date(startIso) + len).toISOString() })
             .eq('id', tg.id).eq('version', cur.version).select()) as unknown[]
@@ -317,7 +317,9 @@ function ProposalCard({ p: initial, doneId, declined, onDecline, register, onDon
   }
   register(approve)
   const Icon = p.kind === 'change' ? CalendarSync : p.kind === 'task' ? CheckSquare : CalendarPlus
-  const when = p.time ? fmtWhen(localToIso(p.date, p.time, tz), tz) : `${fmtWhen(localToIso(p.date, '12:00', tz), tz).replace(/,?\s*\d{1,2}:\d{2}\s*[AP]M/i, '')} · ${p.kind === 'task' ? 'any time' : 'all day'}`
+  const endLabel = p.time && (p.kind === 'event' || p.kind === 'task' || (p.kind === 'change' && p.end_time)) && (p.end_time || p.duration_min)
+    ? ` – ${timeLabel(p.end_time ?? plus(p.time, p.duration_min))}` : ''
+  const when = p.time ? fmtWhen(localToIso(p.date, p.time, tz), tz) + endLabel : `${fmtWhen(localToIso(p.date, '12:00', tz), tz).replace(/,?\s*\d{1,2}:\d{2}\s*[AP]M/i, '')} · ${p.kind === 'task' ? 'any time' : 'all day'}`
   const whoLabel = p.kind === 'event' ? (p.who === 'me' ? 'Your calendar' : 'Family calendar')
     : p.who === 'me' ? 'You' : p.who === 'open' ? 'Anyone can take it' : p.who === 'everyone' ? 'Ask everyone' : p.who === 'available' ? 'Ask whoever’s free'
     : `Ask ${members.find((m) => m.id === p.who)?.display_name ?? 'them'}`
@@ -332,8 +334,17 @@ function ProposalCard({ p: initial, doneId, declined, onDecline, register, onDon
               <input className="input" value={p.title} onChange={(e) => setP({ ...p, title: e.target.value })} aria-label="Title" />
               <div className="grid grid-cols-2 gap-2">
                 <input type="date" className="input" value={p.date} onChange={(e) => setP({ ...p, date: e.target.value })} aria-label="Date" />
-                <input type="time" className="input" value={p.time ?? ''} onChange={(e) => setP({ ...p, time: e.target.value || null, all_day: !e.target.value })} aria-label="Time" />
+                <input type="time" className="input" value={p.time ?? ''} onChange={(e) => {
+                  const t = e.target.value || null
+                  setP({ ...p, time: t, all_day: !t, end_time: t && p.duration_min ? plus(t, p.duration_min) : p.end_time })
+                }} aria-label="Start time" />
               </div>
+              {p.time && p.kind !== 'change' && (
+                <label className="flex items-center gap-2 text-sm"><span className="w-10 text-muted">Ends</span>
+                  <input type="time" className="input flex-1" value={p.end_time ?? plus(p.time, p.duration_min)} aria-label="End time"
+                    onChange={(e) => e.target.value && setP({ ...p, end_time: e.target.value, duration_min: Math.min(span(p.time!, e.target.value), 720) })} />
+                </label>
+              )}
               {p.kind === 'change' ? null : p.kind === 'task' ? (
                 <select className="input" value={p.who} onChange={(e) => setP({ ...p, who: e.target.value })} aria-label="Who">
                   <option value="me">I’ll do it</option><option value="open">Anyone can take it</option>
@@ -379,6 +390,10 @@ function ProposalCard({ p: initial, doneId, declined, onDecline, register, onDon
 
 type Item = Proposal & { on: boolean }
 const toHHMM = (t: string | null | undefined) => (t ?? '').slice(0, 5)
+const mins = (t: string) => { const [h, m] = t.split(':').map(Number); return h * 60 + m }
+/** minutes from start to end; an end at or before the start is the next day */
+const span = (a: string, b: string) => { const d = mins(b) - mins(a); return d > 0 ? d : d + 1440 }
+const plus = (t: string, n: number) => { const x = (mins(t) + n) % 1440; return `${String(Math.floor(x / 60)).padStart(2, '0')}:${String(x % 60).padStart(2, '0')}` }
 
 /** Busy times the AI read from a photo, text or day plan: check, edit, untick, then save them to my schedule in one go. */
 function ImportReview({ turn, onSaved, onDecline }: { turn: Turn; onSaved: (n: number) => void; onDecline: (v: boolean) => void }) {

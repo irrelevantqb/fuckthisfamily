@@ -46,12 +46,12 @@ export const RESPONSE_SCHEMA = {
           who: { type: "STRING", description: "me, open, everyone, free, or a family member's name" },
           location: { type: "STRING" },
           notes: { type: "STRING" },
-          end_time: { type: "STRING", description: "busy only: HH:MM 24-hour end" },
-          repeat_days: { type: "ARRAY", items: { type: "INTEGER" }, description: "busy only, weekly: days 0=Sun..6=Sat" },
+          end_time: { type: "STRING", description: "HH:MM 24-hour END time whenever an end or a range (2:45-4:30) was given; empty string if none" },
+          repeat_days: { type: "ARRAY", items: { type: "INTEGER" }, description: "weekly busy times: days 0=Sun..6=Sat (Mondays and Wednesdays = [1,3]); empty array if it happens once" },
           from: { type: "STRING", description: "busy weekly only: first day YYYY-MM-DD" },
           until: { type: "STRING", description: "busy weekly only: last day YYYY-MM-DD" },
         },
-        required: ["kind", "title", "date"],
+        required: ["kind", "title", "date", "time", "end_time", "repeat_days"],
       },
     },
   },
@@ -75,6 +75,7 @@ export function systemPrompt(o: { now: string; tz: string; meName: string; membe
     "- kind 'task' = something someone must do (pickups, errands, chores, forms). kind 'event' = something happening on the calendar (school events, appointments, games, holidays).",
     "- For a photo of a flyer or schedule, propose one item per date. For a voice note, follow what was said.",
     "- who: 'me' if they will do it, a family member's name if they asked that person, 'everyone' to ask everyone, 'free' to ask whoever is free, 'open' if not said. Events: 'me' for their own, 'open' for family-wide.",
+    "- Times: whenever the person gives a range (\"2:30-4:30\", \"from 9 to 5\"), set time to the start AND end_time to the end. Never shorten it to 1 hour. Use duration_min only when they give a length (\"for 2 hours\").",
     "- Use dates relative to now (\"tomorrow\", \"Friday\"). Dates YYYY-MM-DD, times HH:MM 24-hour. Leave time empty for all-day or any time.",
     "- kind 'busy' = a time when the person asking is busy (class, work, club, study). Use it for their own schedule: title, date, time (start), end_time. For something weekly (\"Mondays and Wednesdays after Jan 4\") add repeat_days (0=Sun..6=Sat), from (first day) and until (last day, if said); date = from.",
     "- Reply in the same language the person used (English or Vietnamese). Keep answer under 80 words.",
@@ -112,8 +113,10 @@ export function matchWho(raw: string | undefined, members: Member[], meId: strin
 }
 
 /** Keep only well-formed proposals inside a sensible window; fill defaults. */
-export function cleanProposals(raw: unknown, o: { members: Member[]; meId: string; tz: string; now: Date; forDate?: string; refs?: Record<string, Ref> }): Proposal[] {
+export function cleanProposals(raw: unknown, o: { members: Member[]; meId: string; tz: string; now: Date; forDate?: string; refs?: Record<string, Ref>; hints?: string }): Proposal[] {
   if (!Array.isArray(raw)) return [];
+  const hints = o.hints ?? "";
+  const oneBusy = raw.filter((x) => (x as Record<string, unknown>)?.kind === "busy").length === 1;
   const out: Proposal[] = [];
   for (const p of raw.slice(0, 20)) {
     if (!p || typeof p !== "object") continue;
@@ -137,8 +140,10 @@ export function cleanProposals(raw: unknown, o: { members: Member[]; meId: strin
       const ms = +new Date(starts);
       if (isNaN(ms) || ms < +o.now - 2 * 86400000 || ms > +o.now + 400 * 86400000 || ms === +new Date(ref.starts_at)) continue;
       if (out.some((x) => x.target?.id === ref.id)) continue;
+      const ce = typeof r.end_time === "string" ? r.end_time.trim() : "";
+      const newEnd = !allDay && newTime && HHMM.test(ce) && ce.padStart(5, "0") !== newTime ? ce.padStart(5, "0") : undefined;
       out.push({
-        kind, title: ref.title, date, time: newTime, duration_min: 0, starts_at: starts, all_day: allDay,
+        kind, title: ref.title, date, time: newTime, duration_min: newEnd && newTime ? minutesBetween(newTime, newEnd) : 0, end_time: newEnd, starts_at: starts, all_day: allDay,
         who: "me", who_label: ref.type === "task" ? "Move task" : "Move event", location: null, notes: null,
         target: { type: ref.type, id: ref.id, old_starts_at: ref.starts_at, old_title: ref.title, all_day: allDay },
       });
@@ -147,9 +152,11 @@ export function cleanProposals(raw: unknown, o: { members: Member[]; meId: strin
     if (kind === "busy") {
       const e = typeof r.end_time === "string" ? r.end_time.trim() : "";
       if (!time) continue;
-      const end_time = HHMM.test(e) && e.padStart(5, "0") !== time ? e.padStart(5, "0") : addMinutes(time, 60);
-      const days = Array.isArray(r.repeat_days)
+      const end_time = HHMM.test(e) && e.padStart(5, "0") !== time ? e.padStart(5, "0") : rangeEnd(time, hints) ?? addMinutes(time, 60);
+      let days = Array.isArray(r.repeat_days)
         ? [...new Set(r.repeat_days.map(Number).filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))].sort() : [];
+      // the model said "Mondays and Wednesdays" in words but left the days out
+      if (!days.length && oneBusy) days = weeklyDays(hints);
       const weekly = days.length > 0;
       const until = weekly && isDay(r.until) && r.until >= date ? r.until : null;
       const starts = zonedTime(date, time, o.tz);
@@ -165,10 +172,13 @@ export function cleanProposals(raw: unknown, o: { members: Member[]; meId: strin
     const ms = +new Date(starts);
     if (isNaN(ms) || ms < +o.now - 2 * 86400000 || ms > +o.now + 400 * 86400000) continue;
     const dur = Number(r.duration_min);
-    const duration_min = Number.isFinite(dur) && dur >= 5 && dur <= 720 ? Math.round(dur) : kind === "event" ? 60 : 30;
+    const e2 = typeof r.end_time === "string" ? r.end_time.trim() : "";
+    const end = time ? (HHMM.test(e2) && e2.padStart(5, "0") !== time ? e2.padStart(5, "0") : rangeEnd(time, hints)) : null;
+    const duration_min = end && time ? Math.min(minutesBetween(time, end), 720)
+      : Number.isFinite(dur) && dur >= 5 && dur <= 720 ? Math.round(dur) : kind === "event" ? 60 : 30;
     const w = matchWho(typeof r.who === "string" ? r.who : undefined, o.members, o.meId);
     out.push({
-      kind, title, date, time, duration_min, starts_at: starts, all_day: !time,
+      kind, title, date, time, duration_min, starts_at: starts, all_day: !time, end_time: time ? addMinutes(time, duration_min) : undefined,
       who: kind === "event" && w.who !== "me" ? "open" : w.who,
       who_label: kind === "event" ? (w.who === "me" ? "Your calendar" : "Family calendar") : w.label,
       location: typeof r.location === "string" && r.location.trim() ? r.location.trim().slice(0, 300) : null,
@@ -194,4 +204,46 @@ export function parseModelJson(text: string): { answer: string; proposals: unkno
   } catch {
     return { answer: t.slice(0, 600), proposals: [] };
   }
+}
+
+/** Parse "2:45", "2:45pm", "14:45", "3" into minutes; null if not a time. */
+function clockMin(h: string, m: string | undefined, ap: string | undefined) {
+  let hh = Number(h); const mm = Number(m ?? 0);
+  if (hh > 23 || mm > 59) return null;
+  if (ap) { const pm = /p/i.test(ap); if (hh === 12) hh = pm ? 12 : 0; else if (pm) hh += 12; }
+  return hh * 60 + mm;
+}
+
+/**
+ * If the person's message (or the model's own answer) has a range that starts at `start`, return its end.
+ * "2:30-4:30", "2:30 to 4:30pm", "14:30–16:30". A bare afternoon reading is used when am/pm is missing.
+ */
+export function rangeEnd(start: string, text: string): string | null {
+  const s = toMin(start);
+  const re = /(\d{1,2})(?:[:.h](\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)?\s*(?:-|–|—|to|until|till|đến|tới)\s*(\d{1,2})(?:[:.h](\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)?/gi;
+  for (const m of text.matchAll(re)) {
+    const a = clockMin(m[1], m[2], m[3] ?? m[6]);
+    const b = clockMin(m[4], m[5], m[6]);
+    if (a === null || b === null) continue;
+    // match the start as written, or as its afternoon reading (2:30 = 14:30)
+    const startHits = [a, a + 720].find((x) => x === s);
+    if (startHits === undefined) continue;
+    let end = b;
+    if (startHits !== a && end < 720) end += 720;        // "2:30-4:30" meant pm for both
+    if (end <= s && end + 720 > s && end + 720 < 1440) end += 720; // "11:30-1:30" -> 13:30
+    if (end === s) continue;
+    return fromMin(end % 1440);
+  }
+  return null;
+}
+
+const DAY_WORDS: [RegExp, number][] = [
+  [/\bsun(day)?s\b|every sun(day)?\b|chủ nhật/i, 0], [/\bmon(day)?s\b|every mon(day)?\b|thứ hai/i, 1], [/\btue(s|sday)?s\b|every tue(s|sday)?\b|thứ ba/i, 2],
+  [/\bwed(nesday)?s\b|every wed(nesday)?\b|thứ tư/i, 3], [/\bthu(rs|rsday)?s\b|every thu(rs|rsday)?\b|thứ năm/i, 4], [/\bfri(day)?s\b|every fri(day)?\b|thứ sáu/i, 5],
+  [/\bsat(urday)?s\b|every sat(urday)?\b|thứ bảy/i, 6],
+];
+/** Weekdays said as repeating ("Mondays and Wednesdays", "every Friday"); [] if none. */
+export function weeklyDays(text: string): number[] {
+  if (/weekdays|mon(day)?\s*(-|–|to|through|thru)\s*fri(day)?/i.test(text)) return [1, 2, 3, 4, 5];
+  return DAY_WORDS.filter(([re]) => re.test(text)).map(([, d]) => d);
 }

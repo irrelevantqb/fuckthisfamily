@@ -124,7 +124,9 @@ Deno.serve(async (req) => {
     }
     const out = (g?.candidates?.[0]?.content?.parts ?? []).map((p: { text?: string }) => p.text ?? "").join("");
     const parsed = parseModelJson(out);
-    const proposals = cleanProposals(parsed.proposals, { members, meId: me.id, tz, now, forDate, refs })
+    // what was said, to double-check end times and weekly days the model left out
+    const hints = [text, parsed.answer].join("\n");
+    const proposals = cleanProposals(parsed.proposals, { members, meId: me.id, tz, now, forDate, refs, hints })
       .filter((p) => mode !== "import" || p.kind === "busy");
     return json({ answer: parsed.answer || (proposals.length ? "Here’s what I found. Check and approve:" : "I’m not sure."), proposals, left: quota.data });
   } catch (e) {
