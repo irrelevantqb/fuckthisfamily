@@ -16,12 +16,15 @@ import type { CalendarEvent, RecurringSchedule } from '../lib/types'
 import { repeatLabel, upcomingOccurrences } from '../lib/recurrence'
 import { dateRangeLabel, shiftTimes, weekdaysLabel } from '../lib/schedule'
 
-type Item = { key: string; start: string; end?: string; title: string; memberId?: string | null; kind: 'event' | 'task' | 'schedule' | 'block' | 'busy'; event?: CalendarEvent; taskId?: string; state?: string; allDay?: boolean; status?: string; repeat?: string | null; upcoming?: boolean }
+type Item = { key: string; start: string; end?: string; title: string; memberId?: string | null; kind: 'event' | 'task' | 'schedule' | 'block' | 'busy'; event?: CalendarEvent; taskId?: string; state?: string; allDay?: boolean; status?: string; repeat?: string | null; upcoming?: boolean; routine?: boolean }
 
 export default function CalendarPage() {
   const { hid, tz, me, members, memberById } = useHH()
   const [tab, setTab] = useState<'agenda' | 'availability'>('agenda')
-  const [memberFilter, setMemberFilter] = useState<string | null>(null)
+  // whose things are drawn on the calendar: 'everyone', or a member (default: me). Remembered on this phone.
+  const [whoPick, setWhoPick] = useState(() => localStorage.getItem('homebase:cal-who') ?? 'me')
+  const memberFilter = whoPick === 'everyone' ? null : whoPick === 'me' ? me?.id ?? null : members.some((m) => m.id === whoPick) ? whoPick : me?.id ?? null
+  const setMemberFilter = (id: string | null) => { const v = id === null ? 'everyone' : id === me?.id ? 'me' : id; setWhoPick(v); localStorage.setItem('homebase:cal-who', v) }
   const [day, setDay] = useState(() => nowIn(tz))
   const [sheet, setSheet] = useState<null | { kind: 'event'; event?: CalendarEvent | null } | { kind: 'block' } | { kind: 'schedule'; schedule?: RecurringSchedule | null; memberId?: string }>(null)
 
@@ -46,7 +49,7 @@ export default function CalendarPage() {
 
   const focus = memberFilter
 
-  const items = useMemo(() => {
+  const allItems = useMemo(() => {
     const out: Item[] = []
     const visible = new Set((eventsQ.data ?? []).map((e) => e.id))
     for (const e of eventsQ.data ?? []) out.push({ key: 'e' + e.id, start: e.starts_at, end: e.ends_at, title: e.title, memberId: e.related_member_id ?? e.owner_member_id, kind: 'event', event: e, allDay: e.all_day })
@@ -57,15 +60,31 @@ export default function CalendarPage() {
     }
     for (const t of tasksQ.data ?? []) {
       if (!t.due_at || t.status === 'cancelled' || t.due_at < range.from || t.due_at >= range.to) continue
-      out.push({ key: 't' + t.id, start: t.due_at, end: new Date(+new Date(t.due_at) + t.duration_min * 60000).toISOString(), title: t.title, memberId: t.assignee_member_id ?? t.related_member_id, kind: 'task', taskId: t.id, status: t.status, repeat: repeatLabel(t.recurrence) })
+      out.push({ key: 't' + t.id, start: t.due_at, end: new Date(+new Date(t.due_at) + t.duration_min * 60000).toISOString(), title: t.title, memberId: t.assignee_member_id ?? t.related_member_id, kind: 'task', taskId: t.id, status: t.status, repeat: repeatLabel(t.recurrence), routine: !!(t.series_id || t.recurrence) })
     }
     for (const o of upcomingOccurrences(tasksQ.data ?? [], range.from, range.to, tz)) {
-      out.push({ key: 'u' + o.key, start: o.at, end: new Date(+new Date(o.at) + o.task.duration_min * 60000).toISOString(), title: o.task.title, memberId: o.task.assignee_member_id ?? o.task.related_member_id, kind: 'task', taskId: o.task.id, repeat: repeatLabel(o.task.recurrence), upcoming: true })
+      out.push({ key: 'u' + o.key, start: o.at, end: new Date(+new Date(o.at) + o.task.duration_min * 60000).toISOString(), title: o.task.title, memberId: o.task.assignee_member_id ?? o.task.related_member_id, kind: 'task', taskId: o.task.id, repeat: repeatLabel(o.task.recurrence), upcoming: true, routine: true })
     }
-    return out
-      .filter((i) => !focus || i.memberId === focus || (i.kind === 'event' && i.event?.owner_member_id === focus))
-      .sort((a, b) => (!!a.allDay === !!b.allDay ? (a.start > b.start ? 1 : -1) : a.allDay ? -1 : 1))
-  }, [eventsQ.data, busyQ.data, tasksQ.data, focus, range.from, range.to, tz])
+    return out.sort((a, b) => (!!a.allDay === !!b.allDay ? (a.start > b.start ? 1 : -1) : a.allDay ? -1 : 1))
+  }, [eventsQ.data, busyQ.data, tasksQ.data, range.from, range.to, tz])
+  // the list under the calendar shows everyone's things for the day you tap
+  const items = allItems
+
+  // what's drawn ON the calendar (month names, week dots): the picked person's things (default me) plus
+  // family-wide events, and no routines unless turned on. Tap a day to see everyone's things in the list.
+  const [showRoutines, setShowRoutinesState] = useState(() => localStorage.getItem('homebase:cal-routines') === '1')
+  const setShowRoutines = (v: boolean) => { setShowRoutinesState(v); localStorage.setItem('homebase:cal-routines', v ? '1' : '0') }
+  const [showTasks, setShowTasksState] = useState(() => localStorage.getItem('homebase:cal-tasks') !== '0')
+  const setShowTasks = (v: boolean) => { setShowTasksState(v); localStorage.setItem('homebase:cal-tasks', v ? '1' : '0') }
+  const gridItems = useMemo(() => allItems.filter((i) => {
+    if (i.routine && !showRoutines) return false
+    if (i.kind === 'task' && !i.routine && !showTasks) return false
+    if (!focus) return i.kind === 'event' || i.kind === 'task'
+    if (i.kind === 'event') return (!i.event?.owner_member_id && !i.event?.related_member_id) || i.event?.owner_member_id === focus || i.event?.related_member_id === focus
+    if (i.kind === 'task' || i.kind === 'block') return i.memberId === focus          // one-time busy times too (practice, time off)
+    if (i.kind === 'schedule') return showRoutines && i.memberId === focus             // weekly schedule shows with routines
+    return false
+  }), [allItems, showRoutines, showTasks, focus])
 
   // conflicts: same member, overlapping, at least one is a task or event
   const conflicts = useMemo(() => {
@@ -78,6 +97,15 @@ export default function CalendarPage() {
     }
     return c
   }, [items])
+
+  const gridToggles = (
+    <div className="mb-2 flex justify-center gap-2" role="group" aria-label="What the calendar shows">
+      <button aria-pressed={showTasks} onClick={() => setShowTasks(!showTasks)}
+        className={clsx('rounded-full px-3 py-1 text-[13px] font-medium ring-1 ring-line', showTasks ? 'bg-accent text-accent-fg ring-accent' : 'text-muted')}>Tasks</button>
+      <button aria-pressed={showRoutines} onClick={() => setShowRoutines(!showRoutines)}
+        className={clsx('rounded-full px-3 py-1 text-[13px] font-medium ring-1 ring-line', showRoutines ? 'bg-accent text-accent-fg ring-accent' : 'text-muted')}>Routines</button>
+    </div>
+  )
 
   const dayItems = items.filter((i) => isSameDay(inTz(i.start, tz), day) || (i.allDay && i.end && inTz(i.start, tz) <= day && inTz(i.end, tz) >= day))
 
@@ -99,12 +127,13 @@ export default function CalendarPage() {
                 <button onClick={() => setDay(nowIn(tz))} className="rounded-full px-3 py-1 text-sm font-medium hover:bg-soft">Today</button>
                 <button onClick={() => setMonth(false)} className="inline-flex items-center gap-1 rounded-full px-3 py-1 text-sm font-medium text-accent hover:bg-soft" aria-label="Show one week"><ChevronsDownUp className="h-4 w-4" />Week</button>
               </div>
+              {gridToggles}
               <div className="grid grid-cols-7 text-center text-[11px] font-medium text-muted">
                 {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((d, k) => <span key={k} className="pb-1">{d}</span>)}
               </div>
               <div className="grid grid-cols-7 border-t border-line">
                 {gridDays.map((d) => {
-                  const list = items.filter((i) => (i.kind === 'event' || i.kind === 'task') && (isSameDay(inTz(i.start, tz), d) || (i.allDay && i.end && inTz(i.start, tz) <= d && inTz(i.end, tz) > d)))
+                  const list = gridItems.filter((i) => (isSameDay(inTz(i.start, tz), d) || (i.allDay && i.end && inTz(i.start, tz) <= d && inTz(i.end, tz) > d)))
                   const sel = isSameDay(d, day), today = isSameDay(d, nowIn(tz)), inMonth = isSameMonth(d, day)
                   const off = breaks.some((b) => format(d, 'yyyy-MM-dd') >= b.starts_on && format(d, 'yyyy-MM-dd') <= b.ends_on)
                   return (
@@ -135,9 +164,10 @@ export default function CalendarPage() {
               </div>
               <button aria-label="Next week" onClick={() => setDay(addDays(day, 7))} className="rounded-full p-2 hover:bg-soft"><ChevronRight className="h-5 w-5" /></button>
             </div>
-            <div className="grid grid-cols-7 gap-1">
+            {gridToggles}
+              <div className="grid grid-cols-7 gap-1">
               {days.map((d) => {
-                const count = items.filter((i) => isSameDay(inTz(i.start, tz), d) && (i.kind === 'event' || i.kind === 'task')).length
+                const count = gridItems.filter((i) => isSameDay(inTz(i.start, tz), d)).length
                 const sel = isSameDay(d, day), today = isSameDay(d, nowIn(tz))
                 return (
                   <button key={d.toISOString()} onClick={() => setDay(d)} className={clsx('flex min-h-[68px] flex-col items-center justify-center gap-1 rounded-full transition', sel ? 'bg-accent text-accent-fg' : 'hover:bg-soft')}>
