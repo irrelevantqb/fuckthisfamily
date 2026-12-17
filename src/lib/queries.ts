@@ -4,7 +4,7 @@ import { supabase } from './supabase'
 import { must, showError } from './errors'
 import type {
   AvailabilityBlock, CalendarEvent, ChatMessage, ChatOverview, Commitment, DogLog, NotificationRow, PetStatus, RecurringSchedule,
-  ScheduleException, SeriesRequest, RoutineBreak, ChatReaction, ChatPollVote, ChatMemberRow, Suggestion, Task, TaskRequest, TaskSeries,
+  ScheduleException, SeriesRequest, RoutineBreak, ChatReaction, ChatPollVote, ChatMemberRow, FocusSession, Suggestion, Task, TaskRequest, TaskSeries,
 } from './types'
 
 const OPEN = '(unassigned,requested,accepted,in_progress,declined,overdue)'
@@ -139,6 +139,21 @@ export function useBlocks(hid: string | undefined) {
     enabled: !!hid,
     queryFn: async () => must(await supabase.from('availability_blocks').select('*').eq('household_id', hid!)
       .gte('ends_at', new Date(Date.now() - 7 * 86400000).toISOString()).order('starts_at')) as AvailabilityBlock[],
+  })
+}
+
+/** Open focus sessions in the family, plus everything I started in the last day (for "today" totals). */
+export function useFocus(hid: string | undefined, meId: string | undefined) {
+  return useQuery({
+    queryKey: ['focus', hid, meId],
+    enabled: !!hid,
+    queryFn: async () => {
+      const since = new Date(Date.now() - 36 * 3600000).toISOString()
+      const rows = must(await supabase.from('focus_sessions').select('id,household_id,member_id,label,mode,started_at,planned_end,paused_at,paused_secs,ended_at,held_count')
+        .eq('household_id', hid!).or(`ended_at.is.null,and(member_id.eq.${meId ?? '00000000-0000-0000-0000-000000000000'},started_at.gte.${since})`)
+        .order('started_at', { ascending: false }).limit(200)) as FocusSession[]
+      return { open: rows.filter((r) => !r.ended_at), mine: rows.filter((r) => r.member_id === meId) }
+    },
   })
 }
 

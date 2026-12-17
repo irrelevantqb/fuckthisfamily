@@ -23,7 +23,7 @@
   and evening preview (plain templates), per-type preferences. Phone notifications go out at any hour (no quiet hours).
 - **Realtime:** every screen updates live when another family member changes something.
 - **PWA:** installable, offline app shell, icons, iOS install guidance.
-- **Design:** phone-first monochrome look, light/dark/auto theme (Settings → Appearance), bottom bar with a + button for quick adds.
+- **Design:** "Blue & white glass" look (Fraunces headings, Bricolage Grotesque text), light/dark/auto theme (Settings → Appearance), bottom bar with a + button for quick adds.
 - **Repeating tasks:** every day, Mon–Fri or chosen days. Every upcoming day shows in the calendar; the next real task is created when the current one is done.
 - **Security:** Row Level Security on every table and on file storage — a household can only
   ever see its own data. Privileged actions run in database functions with role checks.
@@ -149,3 +149,20 @@
   chats, reactions, notifications, phone notifications and Google Calendar. Their login now signs
   in as the kept person.
 - Two people who both have their own login can't be combined, and you can't fold yourself away.
+
+## Focus (+ menu → Focus, or "Start a focus session" on Home)
+- **Timer** (25 / 50 / 90 min or any length up to 10 hours) or **Stopwatch** (counts up until you end it). Optional label, e.g. "Bio study".
+- The clock runs from the server's start time, so closing the app doesn't lose it. **Pause / Resume**, **+10 min** (timer), **End**. A timer ends by itself and sends "Time's up".
+- While you focus:
+  - You show as **busy** (a busy time is added and trimmed when you finish), so nobody is suggested you for tasks. The family sees "QB · Focusing until 3:30" on Home and in your 1-on-1 chat.
+  - **Notifications are held** (still in the bell). Urgent tasks, things due in the next 30 minutes and escalations still come through. When you finish, one summary: "While you focused: 2 messages, 1 reminder."
+  - Someone who messages you 1-on-1 gets **one auto-reply** per session: "QB is focusing until 3:30 PM and will see this after." The family chat is unchanged.
+- The done screen shows how long you focused, how many notifications were held, and **Today: Xh Ym focused**.
+
+## Import my schedule (Ask AI → Import my schedule, or + → Import my day)
+- Snap a photo of your handwritten plan, or type it ("after Jan 4 Mondays and Wednesdays Viet Club 2:45–4:30").
+- Pick **which day** it's for (defaults to tomorrow) and whether to **clear your other one-time busy times that day first**. Weekly schedules are never cleared.
+- Review every item (untick, rename, fix times). Weekly items show their days and first/last dates. **Add to my schedule** saves them all at once; your family sees them as busy times.
+
+## Plan my day (Ask AI)
+- Plans today (or tomorrow after 6 PM) around your classes, shifts and tasks and suggests 1–4 focus blocks. Add them to your schedule, then tap **Start focus** when it's time.

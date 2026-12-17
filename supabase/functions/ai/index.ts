@@ -2,7 +2,7 @@
 // into proposed tasks and events. It never changes anything; the app shows proposals for approval.
 // Uses Google Gemini's free tier (key in the GEMINI_API_KEY function secret).
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { cleanProposals, parseModelJson, RESPONSE_SCHEMA, systemPrompt, type Member } from "../_shared/ai.ts";
+import { cleanProposals, parseModelJson, RESPONSE_SCHEMA, systemPrompt, type AiMode, type Member } from "../_shared/ai.ts";
 
 const env = (k: string, d = "") => Deno.env.get(k) ?? d;
 const GEMINI = env("GEMINI_API_BASE", "https://generativelanguage.googleapis.com");
@@ -37,8 +37,10 @@ Deno.serve(async (req) => {
     if (!u?.user || typeof hid !== "string") return json({ error: "Please sign in again." }, 401);
 
     const text = typeof body.text === "string" ? body.text.slice(0, 2000) : "";
+    const mode: AiMode = body.mode === "import" || body.mode === "plan" ? body.mode : "ask";
+    const forDate = typeof body.for_date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.for_date) ? body.for_date : undefined;
     const media = body.media as { mime?: string; data?: string } | undefined;
-    if (!text.trim() && !media?.data) return json({ error: "Type a question, or add a photo or voice note." }, 400);
+    if (!text.trim() && !media?.data && mode !== "plan") return json({ error: "Type a question, or add a photo or voice note." }, 400);
     if (media?.data && (media.data.length > MAX_MEDIA || !/^(image\/(jpeg|png|webp|heic)|audio\/(mp4|m4a|aac|webm|ogg|mpeg|wav|x-m4a))/.test(media.mime ?? ""))) {
       return json({ error: "That file is too big or not a photo or voice note." }, 400);
     }
@@ -80,6 +82,7 @@ Deno.serve(async (req) => {
 
     const parts: Record<string, unknown>[] = [];
     if (text.trim()) parts.push({ text: text.trim() });
+    if (mode === "plan" && !text.trim()) parts.push({ text: `Plan my day for ${forDate ?? "today"}.` });
     if (media?.data) {
       parts.push({ inline_data: { mime_type: media.mime, data: media.data } });
       if (!text.trim()) parts.push({ text: media.mime!.startsWith("audio") ? "Here is my voice note." : "Here is a photo. Find the dates and what's happening." });
@@ -88,7 +91,7 @@ Deno.serve(async (req) => {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-goog-api-key": env("GEMINI_API_KEY") },
       body: JSON.stringify({
-        systemInstruction: { parts: [{ text: systemPrompt({ now: nowText, tz, meName: me.display_name, members, context: lines.join("\n") }) }] },
+        systemInstruction: { parts: [{ text: systemPrompt({ now: nowText, tz, meName: me.display_name, members, context: lines.join("\n"), mode, forDate }) }] },
         contents: [{ role: "user", parts }],
         generationConfig: { responseMimeType: "application/json", responseSchema: RESPONSE_SCHEMA, temperature: 0.2, maxOutputTokens: 2048 },
       }),
@@ -100,7 +103,8 @@ Deno.serve(async (req) => {
     }
     const out = (g?.candidates?.[0]?.content?.parts ?? []).map((p: { text?: string }) => p.text ?? "").join("");
     const parsed = parseModelJson(out);
-    const proposals = cleanProposals(parsed.proposals, { members, meId: me.id, tz, now });
+    const proposals = cleanProposals(parsed.proposals, { members, meId: me.id, tz, now, forDate })
+      .filter((p) => mode !== "import" || p.kind === "busy");
     return json({ answer: parsed.answer || (proposals.length ? "Here’s what I found. Check and approve:" : "I’m not sure."), proposals, left: quota.data });
   } catch (e) {
     console.error("ai", e instanceof Error ? e.message : e);

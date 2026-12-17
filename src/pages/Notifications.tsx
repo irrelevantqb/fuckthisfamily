@@ -47,7 +47,7 @@ export default function NotificationsPage() {
               <span className="min-w-0 flex-1">
                 <span className="block font-semibold">{n.title}</span>
                 {n.body && <span className="muted block whitespace-pre-line text-sm">{n.body}</span>}
-                <span className="muted mt-0.5 block text-xs">{fmtWhen(n.created_at, tz)}{n.push_status === 'quiet' && ' · held during quiet hours'}</span>
+                <span className="muted mt-0.5 block text-xs">{fmtWhen(n.created_at, tz)}{n.push_status === 'quiet' && ' · held while you focused'}</span>
               </span>
             </button>
           ))}

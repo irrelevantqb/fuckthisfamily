@@ -52,6 +52,7 @@ const LIVE_TABLES: Record<string, string[]> = {
   chat_messages: ['chats', 'chat-messages'],
   chat_reactions: ['chat-reactions'],
   chat_poll_votes: ['chat-votes'],
+  focus_sessions: ['focus', 'busy', 'blocks', 'available-now'],
 }
 
 export function HouseholdProvider({ children }: { children: ReactNode }) {

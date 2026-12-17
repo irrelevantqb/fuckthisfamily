@@ -1,6 +1,6 @@
 import clsx from 'clsx'
 import { format } from 'date-fns'
-import { Bell, Briefcase, ChevronRight, MessageCircle, Sparkles } from 'lucide-react'
+import { Bell, Briefcase, ChevronRight, MessageCircle, Sparkles, Timer } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { useHH, useNow } from '../app/household'
@@ -10,7 +10,7 @@ import { PottyButtons } from '../components/dog'
 import { AskPopup } from '../components/requests'
 import { ChatRow, useChatUnread } from './Chat'
 import { nextShift, shiftTimes } from '../lib/schedule'
-import { useBusy, useChats, useEvents, useNotifications, useSchedules, useOpenRequests, usePetStatus, useSeries, useSeriesRequests, useTasks } from '../lib/queries'
+import { useBusy, useChats, useFocus, useEvents, useNotifications, useSchedules, useOpenRequests, usePetStatus, useSeries, useSeriesRequests, useTasks } from '../lib/queries'
 import { collapseSeries } from '../lib/recurrence'
 import { routineLabel } from '../components/routines'
 import { Repeat } from 'lucide-react'
@@ -42,6 +42,9 @@ export default function HomePage() {
   const chatUnread = useChatUnread()
   const chats = useChats(hid)
   const sched = useSchedules(hid).data
+  const focus = useFocus(hid, me?.id).data
+  const myFocus = focus?.open.find((f) => f.member_id === me?.id)
+  const othersFocus = (focus?.open ?? []).filter((f) => f.member_id !== me?.id)
   const shift = me && sched ? nextShift(sched.schedules, sched.exceptions, me.id, tz, now) : null
   const myRequests = requests.filter((r) => r.requested_member_id === me?.id)
   const reqByTask = new Map(requests.map((r) => [r.task_id, r]))
@@ -98,16 +101,39 @@ export default function HomePage() {
       {household.is_demo && <Badge tone="violet" className="mb-1">Demo data</Badge>}
 
       {/* hero */}
-      <div className="mt-4 rounded-[28px] bg-accent p-6 text-accent-fg">
-        <p className="text-sm opacity-60">Today</p>
-        <p className="mt-1 text-[26px] font-semibold leading-tight tracking-tight">
+      <div className="hero mt-4 rounded-[28px] p-6 text-accent-fg">
+        <p className="text-sm opacity-75">Today</p>
+        <p className="font-display mt-1 text-[28px] leading-tight">
           {problems === 0 ? 'Everything’s covered' : `${problems} thing${problems === 1 ? '' : 's'} need${problems === 1 ? 's' : ''} you`}
         </p>
-        <p className="mt-2 text-sm opacity-60">
+        <p className="mt-2 text-sm opacity-75">
           {todayTasks.length === 0 && timeline.length === 0 ? 'Nothing scheduled yet. Tap + to add something.'
             : `${todayTasks.length} task${todayTasks.length === 1 ? '' : 's'} · ${timeline.length - todayTasks.length} on the calendar`}
         </p>
       </div>
+
+      {myFocus ? (
+        <Link to="/focus" className="card mt-3 flex items-center gap-3 !py-4" data-testid="home-focus">
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-accent text-accent-fg"><Timer className="h-5 w-5" /></span>
+          <span className="min-w-0 flex-1">
+            <span className="block font-semibold">Focusing{myFocus.label ? ` · ${myFocus.label}` : ''}</span>
+            <span className="block text-sm text-muted">{myFocus.paused_at ? 'Paused' : myFocus.planned_end ? `until ${fmtTime(myFocus.planned_end, tz)}` : `since ${fmtTime(myFocus.started_at, tz)}`} · notifications held</span>
+          </span>
+          <ChevronRight className="h-5 w-5 text-muted" />
+        </Link>
+      ) : (
+        <Link to="/focus" className="glass mt-3 flex items-center gap-3 rounded-full px-4 py-2.5 text-[15px] text-muted">
+          <Timer className="h-4.5 w-4.5 text-accent" />Start a focus session
+        </Link>
+      )}
+      {othersFocus.length > 0 && (
+        <div className="mt-2 space-y-1 px-2 text-sm text-muted" data-testid="others-focus">
+          {othersFocus.map((f) => (
+            <p key={f.id} className="flex items-center gap-2"><Avatar member={memberById(f.member_id)} size={20} />
+              <span><b className="font-semibold text-ink">{memberById(f.member_id)?.display_name ?? 'Someone'}</b> · Focusing{f.planned_end && !f.paused_at ? ` until ${fmtTime(f.planned_end, tz)}` : ''}</span></p>
+          ))}
+        </div>
+      )}
 
       {shift && (
         <Link to="/schedule" className="glass mt-3 flex items-center gap-3 rounded-[22px] px-4 py-3">

@@ -20,6 +20,7 @@ import CheckInPage from '../pages/CheckIn'
 import ChatListPage, { ChatThreadPage } from '../pages/Chat'
 import TrashPage from '../pages/Trash'
 import AskPage from '../pages/Ask'
+import FocusPage from '../pages/Focus'
 
 export default function App() {
   const { session, authLoading, households, householdsLoading, household } = useHousehold()
@@ -53,6 +54,7 @@ export default function App() {
         <Route path="routines/:id" element={<RoutinePage />} />
         <Route path="dog" element={<DogPage />} />
         <Route path="ai" element={<AskPage />} />
+        <Route path="focus" element={<FocusPage />} />
         <Route path="chat" element={<ChatListPage />} />
         <Route path="chat/:threadId" element={<ChatThreadPage />} />
         <Route path="schedule" element={<SchedulePage />} />

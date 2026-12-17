@@ -1311,6 +1311,77 @@ begin
   perform pg_temp.as_admin();
 end $$;
 
+-- ---------------------------------------------------------------- focus sessions + import my schedule
+do $$
+declare h uuid := pg_temp.g('h'); dad uuid := pg_temp.g('dad'); mom uuid := pg_temp.g('mom');
+        f public.focus_sessions; t uuid; th uuid; tz text; today date; b uuid; n int;
+begin
+  tz := internal.household_tz(h); today := (now() at time zone tz)::date;
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a2');
+  f := public.start_focus(h, 'Bio study', 50);
+  perform pg_temp.ok(f.mode = 'timer' and f.planned_end > now() + interval '49 minutes' and f.block_id is not null, 'F1 a 50 min timer starts');
+  perform pg_temp.ok(exists (select 1 from public.household_busy(h, now(), now() + interval '5 minutes') x where x.member_id = dad),
+    'F1 the focusing person shows as busy');
+  begin
+    perform public.start_focus(h, null, null);
+    raise exception 'FAILED: two sessions at once';
+  exception when sqlstate '22023' then raise notice 'ok - F1 only one session at a time';
+  end;
+  -- F2 a normal reminder is held; an escalation still comes through
+  perform pg_temp.as_admin();
+  insert into public.tasks (household_id, title, due_at, status, assignee_member_id, created_by_member_id)
+  values (h, 'Focus test task', now() + interval '5 hours', 'accepted', dad, dad) returning id into t;
+  perform internal.enqueue(h, dad, 'task_reminder', 'Reminder: focus test', 'later', t);
+  perform internal.enqueue(h, dad, 'escalation', 'Urgent: nobody has it', 'now', null);
+  perform internal.process_due_notifications(500);
+  perform pg_temp.ok((select push_status from public.notifications where member_id = dad and title = 'Reminder: focus test') = 'quiet'
+    and (select push_status from public.notifications where member_id = dad and title = 'Urgent: nobody has it') = 'pending'
+    and (select held_count from public.focus_sessions where id = f.id) = 1, 'F2 reminders held, escalations still push');
+  -- F3 a 1-on-1 message gets one auto-reply
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
+  th := public.open_direct_chat(dad);
+  perform public.send_message(th, 'are you free?');
+  perform public.send_message(th, 'hello??');
+  perform pg_temp.as_admin();
+  perform pg_temp.ok((select count(*) from public.chat_messages where thread_id = th and kind = 'focus' and author_member_id = dad) = 1,
+    'F3 one auto-reply per chat per session');
+  -- F4 the timer ends itself with a summary
+  update public.focus_sessions set started_at = now() - interval '51 minutes', planned_end = now() - interval '1 minute' where id = f.id;
+  update public.availability_blocks set starts_at = now() - interval '51 minutes' where id = f.block_id;
+  perform internal.tick_focus();
+  perform pg_temp.ok((select ended_at is not null from public.focus_sessions where id = f.id)
+    and exists (select 1 from public.scheduled_notifications where target_member_id = dad and kind = 'focus_done'
+                and payload ->> 'body' like 'While you focused: 2 messages, 1 reminder%'), 'F4 time’s up, with what was held');
+  perform pg_temp.ok((select ends_at <= now() from public.availability_blocks where id = f.block_id), 'F4 the busy time is given back');
+  -- F5 a stopwatch, ended right away, leaves no busy block
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a2');
+  f := public.start_focus(h, null, null);
+  perform pg_temp.ok(f.mode = 'stopwatch' and f.planned_end is null, 'F5 stopwatch starts');
+  f := public.end_focus(h);
+  perform pg_temp.ok(f.ended_at is not null and not exists (select 1 from public.availability_blocks where id = f.block_id), 'F5 a short session leaves no block');
+  -- I1 import: replace clears that day's one-off busy times; weekly items keep their dates
+  insert into public.availability_blocks (household_id, member_id, starts_at, ends_at, note)
+  values (h, dad, ((today + 3) + time '13:00') at time zone tz, ((today + 3) + time '14:00') at time zone tz, 'Old plan') returning id into b;
+  n := public.import_my_schedule(h, today + 3, true, jsonb_build_array(
+    jsonb_build_object('title', 'Study', 'start', '09:00', 'end', '11:00'),
+    jsonb_build_object('title', 'Viet Club', 'start', '14:45', 'end', '16:30', 'days', jsonb_build_array(1, 3),
+                       'from', (today + 20)::text, 'until', (today + 80)::text)));
+  perform pg_temp.ok(n = 2 and not exists (select 1 from public.availability_blocks where id = b)
+    and exists (select 1 from public.availability_blocks where member_id = dad and note = 'Study'
+                and starts_at = ((today + 3) + time '09:00') at time zone tz), 'I1 replace: old plan out, new plan in');
+  perform pg_temp.ok((select effective_from = today + 20 and effective_to = today + 81 and days_of_week = '{1,3}'
+                      from public.recurring_schedules where member_id = dad and title = 'Viet Club'), 'I1 weekly item with dates');
+  n := public.import_my_schedule(h, today + 3, false, jsonb_build_array(jsonb_build_object('title', 'Gym', 'start', '18:00', 'end', '19:00')));
+  perform pg_temp.ok(exists (select 1 from public.availability_blocks where member_id = dad and note = 'Study' and starts_at > now())
+    and exists (select 1 from public.availability_blocks where member_id = dad and note = 'Gym'), 'I1 without replace, existing times stay');
+  begin
+    perform public.import_my_schedule(h, today + 3, false, jsonb_build_array(jsonb_build_object('title', 'Bad', 'start', 'soon', 'end', '10:00')));
+    raise exception 'FAILED: bad time accepted';
+  exception when sqlstate '22023' then raise notice 'ok - I1 bad times are refused';
+  end;
+  perform pg_temp.as_admin();
+end $$;
+
 -- demo household is labelled and separate
 do $$
 declare d uuid;

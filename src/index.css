@@ -4,44 +4,46 @@
 
 /* Semantic tokens: light on :root, dark on .dark */
 :root {
-  /* "Warm" type and shapes (Fraunces + Manrope) in "Glass" colours: frosted white on a soft blue/pink glow */
-  --canvas: #F5F5F7;
-  --surface: rgb(255 255 255 / 0.74);
+  /* "Blue & white glass": Fraunces headings + Bricolage Grotesque text, frosted white on cool blue light */
+  --canvas: #EEF3FD;
+  --surface: rgb(255 255 255 / 0.62);
   --surface-solid: #FFFFFF;
-  --soft: rgb(29 29 31 / 0.05);
-  --line: rgb(29 29 31 / 0.07);
-  --line-strong: rgb(29 29 31 / 0.16);
-  --ink: #1D1D1F;
-  --muted: #6E6E73;
-  --accent: #0066CC;
+  --soft: rgb(15 29 51 / 0.05);
+  --line: rgb(15 29 51 / 0.07);
+  --line-strong: rgb(15 29 51 / 0.16);
+  --ink: #0F1D33;
+  --muted: #5F6F88;
+  --accent: #2F74F0;
   --accent-fg: #FFFFFF;
-  --accent-lip: #A9CBF0;
+  --accent-lip: #A9C8FA;
   --ok: #16A34A;
   --warn: #C2410C;
   --danger: #DC2626;
-  --blob-1: rgb(170 200 250 / 0.55);
-  --blob-2: rgb(236 205 244 / 0.50);
-  --blob-3: rgb(200 225 255 / 0.40);
+  --blob-1: rgb(185 210 255 / 0.75);
+  --blob-2: rgb(205 225 255 / 0.70);
+  --blob-3: rgb(222 234 255 / 0.70);
+  --canvas-grad: linear-gradient(170deg, #F7FAFF 0%, #EAF1FD 60%, #E2EBFB 100%);
   color-scheme: light;
 }
 .dark {
-  --canvas: #0A0A0C;
-  --surface: rgb(30 30 33 / 0.72);
-  --surface-solid: #1C1C1E;
+  --canvas: #0A0F1A;
+  --surface: rgb(24 32 50 / 0.70);
+  --surface-solid: #151C2C;
   --soft: rgb(255 255 255 / 0.07);
   --line: rgb(255 255 255 / 0.08);
   --line-strong: rgb(255 255 255 / 0.18);
-  --ink: #F5F5F7;
-  --muted: #A1A1A6;
-  --accent: #0071E3;
+  --ink: #F2F5FB;
+  --muted: #9AA6BC;
+  --accent: #4A8BF7;
   --accent-fg: #FFFFFF;
-  --accent-lip: #0A3F7A;
+  --accent-lip: #173F86;
   --ok: #4ADE80;
   --warn: #FBBF24;
   --danger: #F87171;
-  --blob-1: rgb(41 120 255 / 0.16);
-  --blob-2: rgb(190 110 230 / 0.12);
-  --blob-3: rgb(80 160 255 / 0.08);
+  --blob-1: rgb(47 116 240 / 0.20);
+  --blob-2: rgb(90 150 255 / 0.12);
+  --blob-3: rgb(60 110 220 / 0.10);
+  --canvas-grad: linear-gradient(170deg, #0C1220 0%, #0A0F1A 60%, #080C15 100%);
   color-scheme: dark;
 }
 
@@ -62,7 +64,7 @@
   --color-danger: var(--danger);
 }
 @theme {
-  --font-sans: "Manrope Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, system-ui, sans-serif;
+  --font-sans: "Bricolage Grotesque Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, system-ui, sans-serif;
   --font-display: "Fraunces Variable", Georgia, "Times New Roman", serif;
 }
 
@@ -71,7 +73,9 @@ body {
   @apply bg-canvas text-ink antialiased;
   -webkit-tap-highlight-color: transparent;
   overscroll-behavior-y: none;
-  letter-spacing: -0.005em;
+  letter-spacing: 0;
+  background-image: var(--canvas-grad);
+  background-attachment: fixed;
 }
 /* headings: elegant serif; italic words pick up the accent ("Hi, *QB*") */
 .font-display { letter-spacing: -0.02em; font-optical-sizing: auto; }
@@ -90,6 +94,12 @@ body::before {
 .safe-top { padding-top: env(safe-area-inset-top); }
 
 .card { @apply rounded-[22px] bg-surface p-5 ring-1 ring-line backdrop-blur-xl; box-shadow: 0 1px 2px rgb(0 0 0 / .03), 0 8px 24px rgb(0 0 0 / .04); }
+/* blue glass hero: gradient with a soft glow and a highlight edge */
+.hero { background: linear-gradient(135deg, #6AA8FF 0%, #2F74F0 55%, #1D55C8 100%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .35), 0 18px 36px -16px rgb(40 90 190 / .45); }
+.dark .hero { background: linear-gradient(135deg, #3D7FEA 0%, #2459C9 55%, #173F96 100%); box-shadow: inset 0 1px 0 rgb(255 255 255 / .15); }
+.card { box-shadow: inset 0 1px 0 rgb(255 255 255 / .7), 0 1px 2px rgb(15 29 51 / .03), 0 10px 28px -10px rgb(40 90 190 / .12); }
+.dark .card { box-shadow: 0 1px 2px rgb(0 0 0 / .2); }
 .glass { @apply bg-surface ring-1 ring-line backdrop-blur-xl; }
 
 .input {

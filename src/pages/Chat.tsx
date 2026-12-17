@@ -9,10 +9,10 @@ import { useHH } from '../app/household'
 import { Avatar, Empty, IconButton, List, PageHeader, Sheet, Spinner } from '../components/ui'
 import { supabase } from '../lib/supabase'
 import { errorMessage, must } from '../lib/errors'
-import { useChatExtras, useChatMessages, useChats, useChatTasks } from '../lib/queries'
+import { useChatExtras, useChatMessages, useChats, useChatTasks, useFocus } from '../lib/queries'
 import { AskCard, DoneCard, MessageMenu, PollCard, PollSheet, ReactionChips, ReplyQuote, isEmojiOnly, names } from '../components/chat'
 import { usePhotoUrl, uploadChatPhoto } from '../lib/photos'
-import { inTz } from '../lib/time'
+import { fmtTime, inTz } from '../lib/time'
 import type { ChatMessage, ChatOverview } from '../lib/types'
 
 /** Total unread messages across my chats (for badges). */
@@ -70,7 +70,7 @@ export function ChatRow({ c, dot }: { c: ChatOverview; dot?: boolean }) {
   else {
     const who = c.last_author_member_id === me?.id ? 'You' : c.kind === 'family' ? memberById(c.last_author_member_id)?.display_name.split(' ')[0] : null
     const text = c.last_kind === 'done' ? `✅ finished ${c.last_body}` : c.last_kind === 'ask' ? `asked: ${c.last_body}`
-      : c.last_kind === 'help' ? `needs help: ${c.last_body}` : c.last_kind === 'poll' ? `📊 ${c.last_body}`
+      : c.last_kind === 'help' ? `needs help: ${c.last_body}` : c.last_kind === 'poll' ? `📊 ${c.last_body}` : c.last_kind === 'focus' ? `🎧 ${c.last_body}`
       : c.last_body || (c.last_has_photo ? '📷 Photo' : '')
     preview = who ? `${who} ${c.last_kind && c.last_kind !== 'text' && c.last_kind !== 'poll' ? '' : ': '}${text}`.replace(' : ', ': ') : text
   }
@@ -191,6 +191,7 @@ export function ChatThreadPage() {
   }, [lastId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const byId = useMemo(() => new Map(msgs.map((m) => [m.id, m])), [msgs])
+  const focusQ = useFocus(hid, me?.id)
 
   if (chats.isLoading) return <Spinner />
   if (!thread) return <div className="pt-3"><IconButton label="Back" onClick={() => nav('/chat')}><ChevronLeft /></IconButton><Empty title="Chat not found">You may not be in this chat.</Empty></div>
@@ -285,6 +286,7 @@ export function ChatThreadPage() {
 
   const myLast = [...msgs].reverse().find((m) => m.author_member_id === me?.id && (m.kind === 'text' || m.kind === 'poll') && !m.deleted_at)
   const seenBy = myLast ? readers.filter((r) => r.member_id !== me?.id && r.last_read_at >= myLast.created_at).map((r) => memberById(r.member_id)) : []
+  const otherFocus = focusQ.data?.open.find((f) => f.member_id === other?.id)
   const typingNow = Object.keys(typing).map((id) => memberById(id)).filter(Boolean)
 
   return (
@@ -296,7 +298,9 @@ export function ChatThreadPage() {
           <div className="truncate text-[17px] font-semibold">{title}</div>
           <div className="truncate text-xs text-muted">
             {typingNow.length ? <span className="font-medium text-ink">{names(typingNow)} {typingNow.length > 1 ? 'are' : 'is'} typing…</span>
-              : thread.kind === 'family' ? 'Everyone in the family' : 'Just the two of you'}
+              : thread.kind === 'family' ? 'Everyone in the family'
+              : otherFocus ? <span className="font-medium text-accent">Focusing{otherFocus.planned_end && !otherFocus.paused_at ? ` until ${fmtTime(otherFocus.planned_end, tz)}` : ''}</span>
+              : 'Just the two of you'}
           </div>
         </div>
       </div>
@@ -309,6 +313,14 @@ export function ChatThreadPage() {
             const prev = msgs[i - 1]
             const mine = m.author_member_id === me?.id
             const newDay = !prev || !isSameDay(inTz(prev.created_at, tz), inTz(m.created_at, tz))
+            if (m.kind === 'focus') {
+              return (
+                <div key={m.id} id={`msg-${m.id}`}>
+                  {newDay && <p className="py-3 text-center text-xs font-medium text-muted">{dayLabel(m.created_at, tz)}</p>}
+                  <p className="mx-auto my-2 w-fit max-w-[85%] rounded-full bg-soft px-3.5 py-1.5 text-center text-xs text-muted" data-testid="focus-note">🎧 {m.body}</p>
+                </div>
+              )
+            }
             const card = m.kind === 'ask' || m.kind === 'help' || m.kind === 'done'
             if (card) {
               return (

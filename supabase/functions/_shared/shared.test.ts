@@ -80,4 +80,21 @@ describe('AI proposals', () => {
     expect(parseModelJson('```json\n{"answer":"Hi","proposals":[]}\n```').answer).toBe('Hi')
     expect(parseModelJson('not json').answer).toBe('not json')
   })
+  it('reads my own schedule: a day plan (no dates) and a weekly club with dates', () => {
+    const now = new Date('2026-12-16T20:00:00Z')
+    const out = cleanProposals([
+      // from a photo of tomorrow's handwritten plan: no date, so it's for the chosen day
+      { kind: 'busy', title: 'Study bio', time: '9:00', end_time: '11:30' },
+      { kind: 'busy', title: 'Work', time: '13:00' },                               // no end: 1 hour
+      { kind: 'busy', title: 'Late shift', time: '22:00', end_time: '02:00' },        // overnight
+      // "after Jan 4th mondays and wednesdays viet club 2:45-4:30"
+      { kind: 'busy', title: 'Viet Club', from: '2027-01-04', time: '14:45', end_time: '16:30', repeat_days: [3, 1, 1, 9] },
+      { kind: 'busy', title: 'No time' },
+    ], { members, meId: 'm1', tz: TZ, now, forDate: '2026-12-17' })
+    expect(out.map((p) => p.title)).toEqual(['Study bio', 'Work', 'Late shift', 'Viet Club'])
+    expect(out[0]).toMatchObject({ date: '2026-12-17', time: '09:00', end_time: '11:30', duration_min: 150, who: 'me', repeat_days: null })
+    expect(out[1].end_time).toBe('14:00')
+    expect(out[2].duration_min).toBe(240)
+    expect(out[3]).toMatchObject({ date: '2027-01-04', from: '2027-01-04', repeat_days: [1, 3], until: null, who_label: 'Your weekly schedule' })
+  })
 })

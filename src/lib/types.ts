@@ -110,7 +110,7 @@ export interface ChatOverview {
   last_body: string | null; last_has_photo: boolean; last_author_member_id: string | null; unread: number
   last_kind?: ChatKind | null
 }
-export type ChatKind = 'text' | 'ask' | 'help' | 'done' | 'poll'
+export type ChatKind = 'text' | 'ask' | 'help' | 'done' | 'poll' | 'focus'
 export interface ChatReaction { message_id: number; member_id: string; emoji: string; created_at: string }
 export interface ChatPollVote { message_id: number; member_id: string; option: number }
 export interface ChatMemberRow { thread_id: string; member_id: string; last_read_at: string }
@@ -123,4 +123,10 @@ export interface ChatMessage {
   photo_path: string | null; created_at: string; deleted_at: string | null
   kind: ChatKind; task_id: string | null; reply_to_id: number | null
   poll: { question: string; options: string[] } | null
+}
+
+export interface FocusSession {
+  id: string; household_id: string; member_id: string; label: string | null; mode: 'stopwatch' | 'timer'
+  started_at: string; planned_end: string | null; paused_at: string | null; paused_secs: number
+  ended_at: string | null; held_count: number
 }
