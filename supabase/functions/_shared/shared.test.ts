@@ -97,6 +97,22 @@ describe('AI proposals', () => {
     expect(out[2].duration_min).toBe(240)
     expect(out[3]).toMatchObject({ date: '2027-01-04', from: '2027-01-04', repeat_days: [1, 3], until: null, who_label: 'Your weekly schedule' })
   })
+  it('reads a school calendar: days off as breaks, past and silly ones dropped', () => {
+    const now = new Date('2026-12-18T20:00:00Z')
+    const raw = [
+      { kind: 'break', title: 'Winter break', date: '2026-12-21', until: '2027-01-01' },
+      { kind: 'break', title: 'MLK Day', date: '2027-01-18', until: '' },
+      { kind: 'break', title: 'Thanksgiving', date: '2026-11-26', until: '2026-11-27' }, // already past
+      { kind: 'break', title: 'Typo', date: '2027-02-01', until: '2027-06-30' },          // over 60 days
+      { kind: 'break', title: 'Backwards', date: '2027-03-10', until: '2027-03-01' },     // end before start → one day
+      ...Array.from({ length: 30 }, (_, i) => ({ kind: 'break', title: `Day ${i}`, date: `2027-04-${String(i + 1).padStart(2, '0')}` })),
+    ]
+    const out = cleanProposals(raw, { members, meId: 'm1', tz: TZ, now, max: 40 })
+    expect(out.slice(0, 3).map((p) => [p.title, p.date, p.until])).toEqual([['Winter break', '2026-12-21', '2027-01-01'], ['MLK Day', '2027-01-18', '2027-01-18'], ['Backwards', '2027-03-10', '2027-03-10']])
+    expect(out.every((p) => p.kind === 'break' && p.all_day)).toBe(true)
+    expect(out.length).toBe(33) // 3 above + 30 days
+    expect(cleanProposals(raw, { members, meId: 'm1', tz: TZ, now }).length).toBe(18) // default reads only 20
+  })
   it('moves an existing task or event by its code; ignores unknown codes', () => {
     const now = new Date('2026-12-16T20:00:00Z')
     const refs = {

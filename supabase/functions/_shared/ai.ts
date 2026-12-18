@@ -6,7 +6,7 @@ export type Who = "me" | "open" | "everyone" | "available" | string;
 /** An existing task or calendar event the AI may suggest moving, by its short code ([T1], [E2]). */
 export type Ref = { type: "task" | "event"; id: string; title: string; starts_at: string; all_day?: boolean };
 export type Proposal = {
-  kind: "task" | "event" | "busy" | "change";
+  kind: "task" | "event" | "busy" | "change" | "break";
   title: string;
   date: string;
   time: string | null;
@@ -21,11 +21,11 @@ export type Proposal = {
   end_time?: string;
   repeat_days?: number[] | null; // weekly on these days (0 = Sunday); null = one day
   from?: string | null;          // weekly: first day
-  until?: string | null;         // weekly: last day (inclusive)
+  until?: string | null;         // weekly: last day (inclusive); break: last day off
   /** change only: the existing item to move, and where it was */
   target?: { type: "task" | "event"; id: string; old_starts_at: string; old_title: string; all_day: boolean };
 };
-export type AiMode = "ask" | "import" | "plan";
+export type AiMode = "ask" | "import" | "plan" | "classes" | "school";
 
 // Gemini "responseSchema" (OpenAPI subset)
 export const RESPONSE_SCHEMA = {
@@ -37,7 +37,7 @@ export const RESPONSE_SCHEMA = {
       items: {
         type: "OBJECT",
         properties: {
-          kind: { type: "STRING", enum: ["task", "event", "busy", "change"] },
+          kind: { type: "STRING", enum: ["task", "event", "busy", "change", "break"] },
           ref: { type: "STRING", description: "change only: the code of the existing item, like T3 or E2" },
           title: { type: "STRING" },
           date: { type: "STRING", description: "YYYY-MM-DD" },
@@ -49,7 +49,7 @@ export const RESPONSE_SCHEMA = {
           end_time: { type: "STRING", description: "HH:MM 24-hour END time whenever an end or a range (2:45-4:30) was given; empty string if none" },
           repeat_days: { type: "ARRAY", items: { type: "INTEGER" }, description: "weekly busy times: days 0=Sun..6=Sat (Mondays and Wednesdays = [1,3]); empty array if it happens once" },
           from: { type: "STRING", description: "busy weekly only: first day YYYY-MM-DD" },
-          until: { type: "STRING", description: "busy weekly only: last day YYYY-MM-DD" },
+          until: { type: "STRING", description: "busy weekly: last day YYYY-MM-DD; break: last day off YYYY-MM-DD (same as date for one day)" },
         },
         required: ["kind", "title", "date", "time", "end_time", "repeat_days"],
       },
@@ -86,6 +86,22 @@ export function systemPrompt(o: { now: string; tz: string; meName: string; membe
       `- Items with no date are for ${o.forDate ?? "the day they mention"}. Weekly items get repeat_days/from/until.`,
       "- Skip crossed-out lines. Don't invent items. If a line has no end time, assume 1 hour. answer: one short sentence.",
     ] : []),
+    ...(mode === "classes" ? [
+      "",
+      `TASK: The person is adding THEIR OWN class schedule (a screenshot of a college registration page, a timetable, or typed text)${o.forDate ? `. The term starts ${o.forDate}` : ""}.`,
+      "- Return one kind 'busy' proposal per meeting pattern: a class that meets Mon/Wed 10:00-11:15 is ONE item with repeat_days [1,3]. A lecture and its lab/discussion at different times are separate items.",
+      "- title: short course name with the section type, like 'BIO 101 Lecture' or 'MATH 152 Lab'. location: building and room if shown. Days: M=1, T/Tu=2, W=3, R/Th=4, F=5, S/Sa=6, U/Su=0 (\"MW\" = [1,3], \"TR\" = [2,4]).",
+      `- from = the term's first day${o.forDate ? ` (${o.forDate} unless the page shows a later start for that class)` : " if shown"}; until = the last day of classes if shown (finals week included only if listed). date = from.`,
+      "- Skip online/asynchronous classes with no meeting time, and anything marked TBA. Don't invent classes. answer: one short sentence (how many classes, and the term dates you used).",
+    ] : []),
+    ...(mode === "school" ? [
+      "",
+      "TASK: Read a school-year calendar (a photo or PDF page from a school or district, or typed text).",
+      "- Return one kind 'break' proposal per day or run of days with NO school for students: holidays, breaks (winter, mid-winter, spring), teacher work/planning days, conference days with no school, 'no school' days.",
+      "- title: the name on the calendar ('Spring break', 'Presidents' Day', 'No school – teacher day'). date = first day off, until = last day off (the same as date for a single day). Weekends inside a break are fine; don't list ordinary weekends.",
+      "- Skip early-release or minimum days (school still happens), and skip days that are already past. Don't invent dates. Set time and end_time to empty strings and repeat_days to [].",
+      "- answer: one short sentence naming the school/year if shown and how many breaks you found.",
+    ] : []),
     ...(mode === "plan" ? [
       "",
       `TASK: Plan ${o.meName}'s day${o.forDate ? ` for ${o.forDate}` : ""}. Keep every existing commitment and task where it is.`,
@@ -113,19 +129,30 @@ export function matchWho(raw: string | undefined, members: Member[], meId: strin
 }
 
 /** Keep only well-formed proposals inside a sensible window; fill defaults. */
-export function cleanProposals(raw: unknown, o: { members: Member[]; meId: string; tz: string; now: Date; forDate?: string; refs?: Record<string, Ref>; hints?: string }): Proposal[] {
+export function cleanProposals(raw: unknown, o: { members: Member[]; meId: string; tz: string; now: Date; forDate?: string; refs?: Record<string, Ref>; hints?: string; max?: number }): Proposal[] {
   if (!Array.isArray(raw)) return [];
   const hints = o.hints ?? "";
   const oneBusy = raw.filter((x) => (x as Record<string, unknown>)?.kind === "busy").length === 1;
   const out: Proposal[] = [];
-  for (const p of raw.slice(0, 20)) {
+  for (const p of raw.slice(0, o.max ?? 20)) {
     if (!p || typeof p !== "object") continue;
     const r = p as Record<string, unknown>;
-    const kind = r.kind === "event" ? "event" : r.kind === "task" ? "task" : r.kind === "busy" ? "busy" : r.kind === "change" ? "change" : null;
+    const kind = r.kind === "event" ? "event" : r.kind === "task" ? "task" : r.kind === "busy" ? "busy" : r.kind === "change" ? "change" : r.kind === "break" ? "break" : null;
     const title = typeof r.title === "string" ? r.title.trim().slice(0, 200) : "";
     const isDay = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
     const date = isDay(r.date) ? r.date : kind === "busy" ? (isDay(r.from) ? r.from : o.forDate ?? null) : null;
     if (!kind || !title || !date) continue;
+    if (kind === "break") {
+      const until = isDay(r.until) && r.until >= date ? r.until : date;
+      const days = (Date.parse(until) - Date.parse(date)) / 86400000;
+      const end = zonedTime(until, "23:59", o.tz);
+      if (days > 60 || +new Date(end) < +o.now || +new Date(zonedTime(date, "00:00", o.tz)) > +o.now + 400 * 86400000) continue;
+      out.push({
+        kind, title: title.slice(0, 80), date, time: null, duration_min: 0, starts_at: zonedTime(date, "00:00", o.tz), all_day: true,
+        who: "open", who_label: "Break", location: null, notes: null, until,
+      });
+      continue;
+    }
     const t = typeof r.time === "string" ? r.time.trim() : "";
     const time = HHMM.test(t) ? t.padStart(5, "0") : null;
     if (kind === "change") {

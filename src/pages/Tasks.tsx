@@ -20,7 +20,7 @@ export default function TasksPage() {
   const nav = useNavigate()
   const del = useDeleteTask()
   const [params, setParams] = useSearchParams()
-  const [tab, setTab] = useState<Tab>('needs')
+  const [tab, setTab] = useState<Tab>(() => (params.get('tab') === 'routines' ? 'routines' : 'needs') as Tab)
   const [open, setOpen] = useState(false)
   const { data: tasks, isLoading } = useTasks(hid)
   const { data: requests } = useOpenRequests(hid)

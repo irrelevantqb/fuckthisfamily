@@ -5,7 +5,8 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 import { useHH } from '../app/household'
-import { Button, Card, PageHeader, Toggle } from '../components/ui'
+import { Button, Card, Chip, PageHeader, Segmented, Toggle } from '../components/ui'
+import { BreakImportReview } from '../components/breakImport'
 import { sendAsk } from '../components/tasks'
 import { useFnConfigured } from './CalendarSettings'
 import { callFunction, supabase } from '../lib/supabase'
@@ -16,9 +17,10 @@ import { DAY_NAMES, fmtWhen, localToIso, nowIn, timeLabel, todayStr } from '../l
 import { addDays, format, parseISO } from 'date-fns'
 
 type Who = string // 'me' | 'open' | 'everyone' | 'available' | member id
-interface Proposal { kind: 'task' | 'event' | 'busy' | 'change'; target?: { type: 'task' | 'event'; id: string; old_starts_at: string; old_title: string; all_day: boolean }; end_time?: string | null; repeat_days?: number[] | null; from?: string | null; until?: string | null; title: string; date: string; time: string | null; duration_min: number; starts_at: string; all_day: boolean; who: Who; who_label: string; location: string | null; notes: string | null }
-type Mode = 'ask' | 'import' | 'plan'
-interface Turn { id: number; mode: Mode; forDate?: string; replace?: boolean; you: string; photo?: string; voice?: boolean; answer?: string; proposals?: Proposal[]; error?: string; pending?: boolean; done?: Record<number, string>; saved?: number; declined?: Record<number, boolean>
+interface Proposal { kind: 'task' | 'event' | 'busy' | 'change' | 'break'; target?: { type: 'task' | 'event'; id: string; old_starts_at: string; old_title: string; all_day: boolean }; end_time?: string | null; repeat_days?: number[] | null; from?: string | null; until?: string | null; title: string; date: string; time: string | null; duration_min: number; starts_at: string; all_day: boolean; who: Who; who_label: string; location: string | null; notes: string | null }
+type Mode = 'ask' | 'import' | 'plan' | 'classes' | 'school'
+type ImportKind = 'import' | 'classes' | 'school'
+interface Turn { id: number; mode: Mode; forDate?: string; replace?: boolean; kids?: string[]; you: string; photo?: string; voice?: boolean; answer?: string; proposals?: Proposal[]; error?: string; pending?: boolean; done?: Record<number, string>; saved?: number; declined?: Record<number, boolean>
   /** what was sent, so Redo can ask again */ req?: { text?: string; hasMedia?: boolean } }
 
 const EXAMPLES = ['What’s happening tomorrow?', 'Who’s free Friday at 3pm?', 'Pick up Khang tomorrow at 3pm, ask everyone', 'Ngày mai có gì?']
@@ -32,7 +34,7 @@ const toBase64 = (b: Blob) => new Promise<string>((res, rej) => {
 
 /** One line about what was suggested, so the AI can fix it when you correct it. */
 function describe(ps: Proposal[]) {
-  return ps.map((p) => p.kind === 'busy'
+  return ps.map((p) => p.kind === 'break' ? `break "${p.title}" ${p.date} to ${p.until}` : p.kind === 'busy'
     ? `busy "${p.title}" ${p.time}-${p.end_time}${p.repeat_days?.length ? ` weekly days ${p.repeat_days.join(',')} from ${p.from}${p.until ? ` until ${p.until}` : ''}` : ` on ${p.date}`}`
     : p.kind === 'change' ? `move "${p.title}" to ${p.date} ${p.time ?? ''}` : `${p.kind} "${p.title}" ${p.date} ${p.time ?? ''} (${p.who_label})`).join('; ')
 }
@@ -43,12 +45,16 @@ const planDay = (tz: string) => nowIn(tz).getHours() >= 18 ? tomorrow(tz) : toda
 const dayName = (d: string, tz: string) => d === todayStr(tz) ? 'today' : d === tomorrow(tz) ? 'tomorrow' : format(parseISO(d), 'EEE, MMM d')
 
 export default function AskPage() {
-  const { hid, tz, me } = useHH()
+  const { hid, tz, me, members } = useHH()
   const storeKey = `${hid}:${me?.id ?? 'anon'}`
   const turns = useAskTurns<Turn>(storeKey)
   const setTurns = (fn: (x: Turn[]) => Turn[]) => setAskTurns<Turn>(storeKey, fn)
   const [params, setParams] = useSearchParams()
-  const [mode, setMode] = useState<'ask' | 'import'>(params.get('import') ? 'import' : 'ask')
+  const startKind = params.get('import')
+  const [mode, setMode] = useState<'ask' | ImportKind>(startKind === 'classes' || startKind === 'school' ? startKind : startKind ? 'import' : 'ask')
+  const [termStart, setTermStart] = useState('')
+  const [kids, setKids] = useState<string[]>([])
+  const importing = mode !== 'ask'
   const [forDate, setForDate] = useState(() => tomorrow(tz))
   const [replace, setReplace] = useState(false)
   const configured = useFnConfigured('ai')
@@ -86,10 +92,10 @@ export default function AskPage() {
   async function ask(you: string, extra: { photo?: string; voice?: boolean; media?: { mime: string; data: string }; mode?: Mode; forDate?: string } = {}) {
     const id = Date.now()
     const m: Mode = extra.mode ?? mode
-    const day = extra.forDate ?? (m === 'import' ? forDate : undefined)
+    const day = extra.forDate ?? (m === 'import' ? forDate : m === 'classes' ? termStart || undefined : undefined)
     const reqText = m === 'plan' ? undefined : extra.media ? text.trim() || undefined : you
     if (extra.media) askMedia.set(id, extra.media)
-    setTurns((x) => [...x, { id, mode: m, forDate: day, replace: m === 'import' ? replace : false, you, photo: extra.photo, voice: extra.voice, pending: true, req: { text: reqText, hasMedia: !!extra.media } }])
+    setTurns((x) => [...x, { id, mode: m, forDate: day, replace: m === 'import' ? replace : false, kids: m === 'school' ? kids : undefined, you, photo: extra.photo, voice: extra.voice, pending: true, req: { text: reqText, hasMedia: !!extra.media } }])
     await run(id, m, day, reqText, extra.media)
   }
   function redo(t: Turn) {
@@ -107,12 +113,17 @@ export default function AskPage() {
   }
   async function sendPhoto(file: File) {
     try {
+      if (file.type === 'application/pdf') {
+        if (file.size > 4 * 1024 * 1024) { toast.error('That PDF is too big (over 4 MB). Send a photo or screenshot of the page instead.'); return }
+        await ask(text.trim() || `${file.name || 'Calendar'} (PDF)`, { media: { mime: 'application/pdf', data: await toBase64(file) } })
+        setText(''); return
+      }
       const small = await resizeImage(file, 1600)
       const data = await toBase64(small)
       const thumb = await resizeImage(file, 480)
       const url = `data:${thumb.type || 'image/jpeg'};base64,${await toBase64(thumb)}`
       const caption = text.trim()
-      await ask(caption || (mode === 'import' ? `My schedule for ${dayName(forDate, tz)}` : 'What’s on this?'), { photo: url, media: { mime: small.type || 'image/jpeg', data } })
+      await ask(caption || (mode === 'import' ? `My schedule for ${dayName(forDate, tz)}` : mode === 'classes' ? 'My class schedule' : mode === 'school' ? 'School calendar' : 'What’s on this?'), { photo: url, media: { mime: small.type || 'image/jpeg', data } })
       setText('')
     } catch (e) { toast.error(errorMessage(e)) }
   }
@@ -155,17 +166,34 @@ export default function AskPage() {
       <PageHeader title="Ask AI" subtitle="Questions, flyers, voice notes" back="/"
         action={turns.length > 0 && <Button size="sm" variant="secondary" disabled={busy} onClick={() => { if (confirm('Start a new chat? This one will be cleared.')) { turns.forEach((t) => askMedia.delete(t.id)); setTurns(() => []) } }}><MessageSquarePlus className="h-4 w-4" />New chat</Button>} />
       <div className="flex-1 space-y-4">
-        {mode === 'import' && (
-          <Card className="space-y-3" >
+        {importing && (
+          <Card className="space-y-3">
             <div className="flex items-center gap-2">
-              <ScanText className="h-5 w-5 text-accent" /><p className="flex-1 font-semibold">Import my schedule</p>
+              <ScanText className="h-5 w-5 text-accent" /><p className="flex-1 font-semibold">Import</p>
               <button aria-label="Close import" onClick={() => { setMode('ask'); if (params.get('import')) setParams({}, { replace: true }) }} className="rounded-full p-1 text-muted"><X className="h-4 w-4" /></button>
             </div>
-            <p className="text-sm text-muted">Snap your written plan with the camera button, or type it below — like “after Jan 4 Mondays and Wednesdays Viet Club 2:45–4:30”. You’ll check everything before it’s saved.</p>
-            <label className="block"><span className="label">Which day?</span>
-              <input type="date" className="input" value={forDate} min={todayStr(tz)} onChange={(e) => setForDate(e.target.value || tomorrow(tz))} aria-label="Which day" />
-            </label>
-            <Toggle checked={replace} onChange={setReplace} label="Clear my other busy times that day first" description="Removes your one-time busy times on that day. Weekly schedules stay." />
+            <Segmented value={mode} onChange={(v) => setMode(v as ImportKind)} options={[{ value: 'import', label: 'Day plan' }, { value: 'classes', label: 'Classes' }, { value: 'school', label: 'School calendar' }]} />
+            {mode === 'import' && <>
+              <p className="text-sm text-muted">Snap your written plan with the camera button, or type it below — like “after Jan 4 Mondays and Wednesdays Viet Club 2:45–4:30”. You’ll check everything before it’s saved.</p>
+              <label className="block"><span className="label">Which day?</span>
+                <input type="date" className="input" value={forDate} min={todayStr(tz)} onChange={(e) => setForDate(e.target.value || tomorrow(tz))} aria-label="Which day" />
+              </label>
+              <Toggle checked={replace} onChange={setReplace} label="Clear my other busy times that day first" description="Removes your one-time busy times on that day. Weekly schedules stay." />
+            </>}
+            {mode === 'classes' && <>
+              <p className="text-sm text-muted">Screenshot your class schedule from the registration site (or type it). Each class becomes a weekly time from the first day of the term to the last.</p>
+              <label className="block"><span className="label">First day of the term (if the screenshot doesn’t say)</span>
+                <input type="date" className="input" value={termStart} onChange={(e) => setTermStart(e.target.value)} aria-label="First day of the term" />
+              </label>
+            </>}
+            {mode === 'school' && <>
+              <p className="text-sm text-muted">Snap or upload (photo or PDF) the school-year calendar. Every day off becomes a break; pick whose school it is and their weekly times and routines pause on those days.</p>
+              <div><span className="label">Whose school calendar?</span>
+                <div className="flex flex-wrap gap-2" data-testid="school-kids">
+                  {members.filter((m) => m.id !== me?.id).map((m) => <Chip key={m.id} color={m.color} active={kids.includes(m.id)} onClick={() => setKids(kids.includes(m.id) ? kids.filter((x) => x !== m.id) : [...kids, m.id])}>{m.display_name}</Chip>)}
+                </div>
+              </div>
+            </>}
           </Card>
         )}
         {turns.length === 0 && mode === 'ask' && (
@@ -173,7 +201,7 @@ export default function AskPage() {
             <p className="px-1 text-[15px] text-muted">Ask about your family’s week, or tell me what needs doing. Snap a school flyer and I’ll find the dates. Nothing is added until you approve it.</p>
             <div className="mt-4 grid grid-cols-2 gap-2">
               <button onClick={() => setMode('import')} className="card flex flex-col items-start gap-1 !p-4 text-left active:scale-[.98]">
-                <ScanText className="h-5 w-5 text-accent" /><span className="font-semibold">Import my schedule</span><span className="text-xs text-muted">Photo of your written plan, or type it</span>
+                <ScanText className="h-5 w-5 text-accent" /><span className="font-semibold">Import my schedule</span><span className="text-xs text-muted">Day plan, classes, or a school calendar</span>
               </button>
               <button disabled={busy} onClick={() => { const d = planDay(tz); ask(`Plan my day (${dayName(d, tz)})`, { mode: 'plan', forDate: d }) }} className="card flex flex-col items-start gap-1 !p-4 text-left active:scale-[.98]">
                 <CalendarClock className="h-5 w-5 text-accent" /><span className="font-semibold">Plan my day</span><span className="text-xs text-muted">Focus blocks around what’s already on</span>
@@ -199,9 +227,11 @@ export default function AskPage() {
             ) : (
               <>
                 {t.answer && <div className="glass max-w-[85%] whitespace-pre-line rounded-[20px] px-3.5 py-2 text-[15px]">{t.answer}</div>}
+                {!!t.proposals?.some((p) => p.kind === 'break') && <BreakImportReview key={`${t.id}-${t.answer}`} turn={t} onSaved={(n) => setTurns((x) => x.map((y) => y.id === t.id ? { ...y, saved: n } : y))}
+                  onDecline={(v) => setTurns((x) => x.map((y) => y.id === t.id ? { ...y, declined: { ...y.declined, [-1]: v } } : y))} />}
                 {!!t.proposals?.some((p) => p.kind === 'busy') && <ImportReview key={`${t.id}-${t.answer}`} turn={t} onSaved={(n) => setTurns((x) => x.map((y) => y.id === t.id ? { ...y, saved: n } : y))}
                   onDecline={(v) => setTurns((x) => x.map((y) => y.id === t.id ? { ...y, declined: { ...y.declined, [-1]: v } } : y))} />}
-                {!!t.proposals?.some((p) => p.kind !== 'busy') && <Proposals key={`${t.id}-${t.answer}`} turn={t} onDone={(i, id) => setTurns((x) => x.map((y) => y.id === t.id ? { ...y, done: { ...y.done, [i]: id } } : y))}
+                {!!t.proposals?.some((p) => p.kind !== 'busy' && p.kind !== 'break') && <Proposals key={`${t.id}-${t.answer}`} turn={t} onDone={(i, id) => setTurns((x) => x.map((y) => y.id === t.id ? { ...y, done: { ...y.done, [i]: id } } : y))}
                   onDecline={(i, v) => setTurns((x) => x.map((y) => y.id === t.id ? { ...y, declined: { ...y.declined, [i]: v } } : y))} />}
               </>
             )}
@@ -216,19 +246,19 @@ export default function AskPage() {
       </div>
 
       <div className="sticky bottom-24 z-30 -mx-5 mt-4 rounded-b-[28px] bg-canvas/85 px-5 pb-2 pt-3 backdrop-blur-xl">
-        {turns.length > 0 && mode === 'ask' && !rec && (
+        {turns.length > 0 && !importing && !rec && (
           <div className="no-scrollbar mb-2 flex gap-2 overflow-x-auto">
             <button onClick={() => setMode('import')} className="glass inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-medium"><ScanText className="h-3.5 w-3.5 text-accent" />Import my schedule</button>
             <button disabled={busy} onClick={() => { const d = planDay(tz); ask(`Plan my day (${dayName(d, tz)})`, { mode: 'plan', forDate: d }) }} className="glass inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-medium disabled:opacity-40"><CalendarClock className="h-3.5 w-3.5 text-accent" />Plan my day</button>
           </div>
         )}
         <div className="flex items-end gap-2">
-          <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) sendPhoto(f); e.target.value = '' }} />
+          <input ref={fileRef} type="file" accept={mode === 'school' ? 'image/*,application/pdf' : 'image/*'} hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) sendPhoto(f); e.target.value = '' }} />
           <button aria-label="Snap a flyer" disabled={busy || !!rec} onClick={() => fileRef.current?.click()} className="glass flex h-11 w-11 shrink-0 items-center justify-center rounded-full disabled:opacity-40"><Camera className="h-5 w-5" /></button>
           {rec ? (
             <div className="input flex min-h-11 flex-1 items-center gap-2 !rounded-[22px] text-danger"><span className="h-2.5 w-2.5 animate-pulse rounded-full bg-danger" />Recording… {secs}s <span className="text-xs text-muted">(tap ■ to send)</span></div>
           ) : (
-            <textarea rows={1} value={text} onChange={(e) => setText(e.target.value)} placeholder={mode === 'import' ? `Type your schedule for ${dayName(forDate, tz)}…` : 'Ask or tell me something…'} aria-label="Ask AI" maxLength={2000}
+            <textarea rows={1} value={text} onChange={(e) => setText(e.target.value)} placeholder={mode === 'import' ? `Type your schedule for ${dayName(forDate, tz)}…` : mode === 'classes' ? 'Or paste your classes…' : mode === 'school' ? 'Or type the days off…' : 'Ask or tell me something…'} aria-label="Ask AI" maxLength={2000}
               onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !('ontouchstart' in window)) { e.preventDefault(); sendText() } }}
               className="input max-h-32 min-h-11 flex-1 resize-none !rounded-[22px] !py-2.5" style={{ fieldSizing: 'content' } as React.CSSProperties} />
           )}
@@ -254,7 +284,7 @@ function Proposals({ turn, onDone, onDecline }: { turn: Turn; onDone: (i: number
   const [all, setAll] = useState(false)
   return (
     <div className="space-y-2">
-      {ps.map((p, i) => p.kind === 'busy' ? null : <ProposalCard key={i} p={p} doneId={turn.done?.[i]} declined={!!turn.declined?.[i]} onDecline={(v) => onDecline(i, v)} register={(f) => { approvers.current[i] = f }} onDone={(id) => onDone(i, id)} />)}
+      {ps.map((p, i) => p.kind === 'busy' || p.kind === 'break' ? null : <ProposalCard key={i} p={p} doneId={turn.done?.[i]} declined={!!turn.declined?.[i]} onDecline={(v) => onDecline(i, v)} register={(f) => { approvers.current[i] = f }} onDone={(id) => onDone(i, id)} />)}
       {left.length > 1 && (
         <Button className="w-full" variant="secondary" loading={all} onClick={async () => {
           setAll(true)
@@ -425,11 +455,11 @@ function ImportReview({ turn, onSaved, onDecline }: { turn: Turn; onSaved: (n: n
     } catch (e) { toast.error(errorMessage(e)) } finally { setSaving(false) }
   }
 
-  const isPlan = turn.mode === 'plan'
+  const isPlan = turn.mode === 'plan', isClasses = turn.mode === 'classes'
   return (
     <div className="card space-y-3 py-4" data-testid="import-review">
-      <p className="font-semibold">{isPlan ? 'Suggested focus blocks' : 'Your schedule'}</p>
-      {!isPlan && (
+      <p className="font-semibold">{isPlan ? 'Suggested focus blocks' : isClasses ? 'Your classes' : 'Your schedule'}</p>
+      {!isPlan && !isClasses && (
         <label className="block"><span className="label">For which day?</span>
           <input type="date" className="input" value={date} disabled={saved !== null || declined} onChange={(e) => e.target.value && setDate(e.target.value)} aria-label="For which day" />
         </label>
@@ -461,7 +491,7 @@ function ImportReview({ turn, onSaved, onDecline }: { turn: Turn; onSaved: (n: n
           )
         })}
       </ul>
-      {!isPlan && saved === null && !declined && <Toggle checked={replace} onChange={setReplace} label={`Clear my other busy times ${dayName(date, tz) === 'today' || dayName(date, tz) === 'tomorrow' ? dayName(date, tz) : 'that day'} first`} description="Only one-time busy times on that day. Weekly schedules stay." />}
+      {!isPlan && !isClasses && saved === null && !declined && <Toggle checked={replace} onChange={setReplace} label={`Clear my other busy times ${dayName(date, tz) === 'today' || dayName(date, tz) === 'tomorrow' ? dayName(date, tz) : 'that day'} first`} description="Only one-time busy times on that day. Weekly schedules stay." />}
       {saved !== null ? (
         <Link to="/schedule" className="inline-flex items-center gap-1.5 text-sm font-semibold"><Check className="h-4 w-4" />Added {saved} · See my schedule</Link>
       ) : declined ? (

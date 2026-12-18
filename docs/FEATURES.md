@@ -222,3 +222,8 @@
 - If the dates overlap a break that's already planned, the sheet offers **Add to it**; or pick a break under "Add to". Otherwise it's a new, separate break.
 - During a break, paused weekly times disappear from the calendar, the schedule chart and Availability (the person shows free), and paused routines don't run or show. Delete or shorten the break and everything comes back.
 - Tap the palm-tree banner on the calendar (or a break in a schedule) to edit or delete it. People whose weekly times are paused get one heads-up.
+
+## Import: day plan, classes, school calendar (Ask AI → Import my schedule)
+- **Day plan:** as before (photo of a written plan or typed text, for one day).
+- **Classes:** screenshot your class schedule (registration site) or paste it. Each class meeting pattern becomes a weekly time (MW 10–11:15 = one item) from the first day of the term to the last. Enter the first day of the term if the screenshot doesn't show it.
+- **School calendar:** photo or PDF (up to 4 MB) of a school-year calendar. Pick whose school it is. Every day off becomes a break that pauses those kids' weekly times and the routines about them. One that overlaps a planned break (like Winter break) is added to it instead of making a duplicate. Review, untick or fix names/dates, then **Add breaks**. Grown-ups only.

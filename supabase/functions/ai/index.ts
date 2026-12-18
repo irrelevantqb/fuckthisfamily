@@ -37,11 +37,11 @@ Deno.serve(async (req) => {
     if (!u?.user || typeof hid !== "string") return json({ error: "Please sign in again." }, 401);
 
     const text = typeof body.text === "string" ? body.text.slice(0, 2000) : "";
-    const mode: AiMode = body.mode === "import" || body.mode === "plan" ? body.mode : "ask";
+    const mode: AiMode = ["import", "plan", "classes", "school"].includes(body.mode) ? body.mode : "ask";
     const forDate = typeof body.for_date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.for_date) ? body.for_date : undefined;
     const media = body.media as { mime?: string; data?: string } | undefined;
     if (!text.trim() && !media?.data && mode !== "plan") return json({ error: "Type a question, or add a photo or voice note." }, 400);
-    if (media?.data && (media.data.length > MAX_MEDIA || !/^(image\/(jpeg|png|webp|heic)|audio\/(mp4|m4a|aac|webm|ogg|mpeg|wav|x-m4a))/.test(media.mime ?? ""))) {
+    if (media?.data && (media.data.length > MAX_MEDIA || !/^(image\/(jpeg|png|webp|heic)|application\/pdf|audio\/(mp4|m4a|aac|webm|ogg|mpeg|wav|x-m4a))/.test(media.mime ?? ""))) {
       return json({ error: "That file is too big or not a photo or voice note." }, 400);
     }
 
@@ -95,7 +95,7 @@ Deno.serve(async (req) => {
     if (mode === "plan" && !text.trim()) parts.push({ text: `Plan my day for ${forDate ?? "today"}.` });
     if (media?.data) {
       parts.push({ inline_data: { mime_type: media.mime, data: media.data } });
-      if (!text.trim()) parts.push({ text: media.mime!.startsWith("audio") ? "Here is my voice note." : "Here is a photo. Find the dates and what's happening." });
+      if (!text.trim()) parts.push({ text: media.mime!.startsWith("audio") ? "Here is my voice note." : media.mime === "application/pdf" ? "Here is a PDF. Find the dates and what's happening." : "Here is a photo. Find the dates and what's happening." });
     }
     // earlier questions in this chat (text only, last 4), so follow-ups make sense
     const past: Record<string, unknown>[] = [];
@@ -114,7 +114,7 @@ Deno.serve(async (req) => {
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: systemPrompt({ now: nowText, tz, meName: me.display_name, members, context: lines.join("\n"), mode, forDate }) }] },
         contents: [...past, { role: "user", parts }],
-        generationConfig: { responseMimeType: "application/json", responseSchema: RESPONSE_SCHEMA, temperature: redo ? 0.7 : 0.2, maxOutputTokens: 2048 },
+        generationConfig: { responseMimeType: "application/json", responseSchema: RESPONSE_SCHEMA, temperature: redo ? 0.7 : 0.2, maxOutputTokens: mode === "school" || mode === "classes" ? 4096 : 2048 },
       }),
     });
     const g = await r.json().catch(() => ({}));
@@ -126,8 +126,8 @@ Deno.serve(async (req) => {
     const parsed = parseModelJson(out);
     // what was said, to double-check end times and weekly days the model left out
     const hints = [text, parsed.answer].join("\n");
-    const proposals = cleanProposals(parsed.proposals, { members, meId: me.id, tz, now, forDate, refs, hints })
-      .filter((p) => mode !== "import" || p.kind === "busy");
+    const proposals = cleanProposals(parsed.proposals, { members, meId: me.id, tz, now, forDate, refs, hints, max: mode === "school" ? 40 : mode === "classes" ? 30 : 20 })
+      .filter((p) => mode === "school" ? p.kind === "break" : mode === "import" || mode === "classes" ? p.kind === "busy" : p.kind !== "break");
     return json({ answer: parsed.answer || (proposals.length ? "Here’s what I found. Check and approve:" : "I’m not sure."), proposals, left: quota.data });
   } catch (e) {
     console.error("ai", e instanceof Error ? e.message : e);
