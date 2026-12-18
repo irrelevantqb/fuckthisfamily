@@ -15,6 +15,7 @@ import { dayBounds, fmtTime, inTz, nowIn } from '../lib/time'
 import type { CalendarEvent, RecurringSchedule } from '../lib/types'
 import { repeatLabel, upcomingOccurrences } from '../lib/recurrence'
 import { dateRangeLabel, shiftTimes, weekdaysLabel } from '../lib/schedule'
+import { inScope, SCOPE_OPTIONS, useScope } from '../lib/scope'
 
 type Item = { key: string; start: string; end?: string; title: string; memberId?: string | null; kind: 'event' | 'task' | 'schedule' | 'block' | 'busy'; event?: CalendarEvent; taskId?: string; state?: string; allDay?: boolean; status?: string; repeat?: string | null; upcoming?: boolean; routine?: boolean }
 
@@ -48,6 +49,10 @@ export default function CalendarPage() {
   const breaks = useBreaks(hid).data ?? []
 
   const focus = memberFilter
+  // All / My schedule / Family & routines: for both the calendar and the day list (remembered on this phone)
+  const [scope, setScope] = useScope('homebase:cal-view')
+  const meId = me?.id
+  const sc = (i: Item) => inScope({ kind: i.kind, memberId: i.memberId, routine: i.routine, ownerId: i.event?.owner_member_id, relatedId: i.event?.related_member_id }, scope, meId)
 
   const allItems = useMemo(() => {
     const out: Item[] = []
@@ -68,7 +73,7 @@ export default function CalendarPage() {
     return out.sort((a, b) => (!!a.allDay === !!b.allDay ? (a.start > b.start ? 1 : -1) : a.allDay ? -1 : 1))
   }, [eventsQ.data, busyQ.data, tasksQ.data, range.from, range.to, tz])
   // the list under the calendar shows everyone's things for the day you tap
-  const items = allItems
+  const items = useMemo(() => allItems.filter(sc), [allItems, scope, meId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // what's drawn ON the calendar (month names, week dots): the picked person's things (default me) plus
   // family-wide events, and no routines unless turned on. Tap a day to see everyone's things in the list.
@@ -77,6 +82,8 @@ export default function CalendarPage() {
   const [showTasks, setShowTasksState] = useState(() => localStorage.getItem('homebase:cal-tasks') !== '0')
   const setShowTasks = (v: boolean) => { setShowTasksState(v); localStorage.setItem('homebase:cal-tasks', v ? '1' : '0') }
   const gridItems = useMemo(() => allItems.filter((i) => {
+    if (scope === 'mine') return sc(i) && (i.kind !== 'task' || showTasks)
+    if (scope === 'family') return sc(i) && (i.kind === 'event' || i.kind === 'task') && (i.kind !== 'task' || i.routine || showTasks)
     if (i.routine && !showRoutines) return false
     if (i.kind === 'task' && !i.routine && !showTasks) return false
     if (!focus) return i.kind === 'event' || i.kind === 'task'
@@ -84,7 +91,7 @@ export default function CalendarPage() {
     if (i.kind === 'task' || i.kind === 'block') return i.memberId === focus          // one-time busy times too (practice, time off)
     if (i.kind === 'schedule') return showRoutines && i.memberId === focus             // weekly schedule shows with routines
     return false
-  }), [allItems, showRoutines, showTasks, focus])
+  }), [allItems, showRoutines, showTasks, focus, scope, meId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // conflicts: same member, overlapping, at least one is a task or event
   const conflicts = useMemo(() => {
@@ -102,8 +109,8 @@ export default function CalendarPage() {
     <div className="mb-2 flex justify-center gap-2" role="group" aria-label="What the calendar shows">
       <button aria-pressed={showTasks} onClick={() => setShowTasks(!showTasks)}
         className={clsx('rounded-full px-3 py-1 text-[13px] font-medium ring-1 ring-line', showTasks ? 'bg-accent text-accent-fg ring-accent' : 'text-muted')}>Tasks</button>
-      <button aria-pressed={showRoutines} onClick={() => setShowRoutines(!showRoutines)}
-        className={clsx('rounded-full px-3 py-1 text-[13px] font-medium ring-1 ring-line', showRoutines ? 'bg-accent text-accent-fg ring-accent' : 'text-muted')}>Routines</button>
+      {scope === 'all' && <button aria-pressed={showRoutines} onClick={() => setShowRoutines(!showRoutines)}
+        className={clsx('rounded-full px-3 py-1 text-[13px] font-medium ring-1 ring-line', showRoutines ? 'bg-accent text-accent-fg ring-accent' : 'text-muted')}>Routines</button>}
     </div>
   )
 
@@ -116,6 +123,7 @@ export default function CalendarPage() {
 
       {tab === 'agenda' ? (
         <>
+          <div className="mb-3" data-testid="cal-scope"><Segmented value={scope} onChange={setScope} options={SCOPE_OPTIONS} /></div>
           {month ? (
             <div className="card mb-4 !px-2 !py-3" data-testid="month-view">
               <div className="mb-1 flex items-center justify-between px-1">
@@ -182,11 +190,11 @@ export default function CalendarPage() {
 
           )}
 
-          <div className="no-scrollbar -mx-5 mb-4 flex gap-2 overflow-x-auto px-5 pb-1">
+          {scope === 'all' && <div className="no-scrollbar -mx-5 mb-4 flex gap-2 overflow-x-auto px-5 pb-1">
             <Chip active={!memberFilter} onClick={() => setMemberFilter(null)}>Everyone</Chip>
             {me && <Chip active={memberFilter === me.id} onClick={() => setMemberFilter(me.id)}>Me</Chip>}
             {members.filter((m) => m.id !== me?.id).map((m) => <Chip key={m.id} color={m.color} active={memberFilter === m.id} onClick={() => setMemberFilter(m.id)}>{m.display_name}</Chip>)}
-          </div>
+          </div>}
 
           <h2 className="font-display mb-3 px-1 text-[20px] font-normal">{format(day, 'EEEE, MMMM d')}</h2>
           {breaks.filter((b) => format(day, 'yyyy-MM-dd') >= b.starts_on && format(day, 'yyyy-MM-dd') <= b.ends_on).map((b) => (
@@ -196,7 +204,7 @@ export default function CalendarPage() {
             </div>
           ))}
           {dayItems.length === 0 ? (
-            <div className="card"><Empty title="Nothing scheduled" action={<Button variant="secondary" onClick={() => setSheet({ kind: 'event' })}><CalendarPlus className="h-4 w-4" />Add event</Button>} /></div>
+            <div className="card"><Empty title={scope === 'mine' ? 'Nothing on your schedule' : scope === 'family' ? 'No family plans or routines' : 'Nothing scheduled'} action={<Button variant="secondary" onClick={() => setSheet({ kind: 'event' })}><CalendarPlus className="h-4 w-4" />Add event</Button>} /></div>
           ) : (
             <List>
               {dayItems.map((i) => {

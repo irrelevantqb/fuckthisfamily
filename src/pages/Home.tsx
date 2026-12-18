@@ -4,7 +4,7 @@ import { Bell, Briefcase, ChevronRight, MessageCircle, Sparkles, Timer } from 'l
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { useHH, useNow } from '../app/household'
-import { Avatar, Badge, Button, Empty, IconButton, List, SectionTitle, Sheet } from '../components/ui'
+import { Avatar, Badge, Button, Empty, IconButton, List, SectionTitle, Segmented, Sheet } from '../components/ui'
 import { TaskCard } from '../components/tasks'
 import { PottyButtons } from '../components/dog'
 import { AskPopup } from '../components/requests'
@@ -16,6 +16,7 @@ import { routineLabel } from '../components/routines'
 import { Repeat } from 'lucide-react'
 import { countdown } from '../lib/potty'
 import { dayBounds, fmtTime, inTz, nowIn, relative } from '../lib/time'
+import { inScope, SCOPE_OPTIONS, useScope, type ScopeItem } from '../lib/scope'
 
 const isSameDayTz = (iso: string, tz: string) => format(inTz(iso, tz), 'yyyy-MM-dd') === format(nowIn(tz), 'yyyy-MM-dd')
 
@@ -63,18 +64,19 @@ export default function HomePage() {
   ].filter((t, i, a) => a.findIndex((x) => x.id === t.id) === i)
 
   const timeline = useMemo(() => {
-    type Item = { id: string; at: string; end?: string; title: string; who?: string; link?: string; open?: boolean; allDay?: boolean }
+    type Item = { id: string; at: string; end?: string; title: string; who?: string; link?: string; open?: boolean; allDay?: boolean; s: ScopeItem }
     const items: Item[] = []
     const visible = new Set((events ?? []).map((e) => e.id))
-    for (const e of events ?? []) items.push({ id: e.id, at: e.starts_at, end: e.ends_at, title: e.title, who: e.related_member_id ?? e.owner_member_id ?? undefined, allDay: e.all_day })
+    for (const e of events ?? []) items.push({ id: e.id, at: e.starts_at, end: e.ends_at, title: e.title, who: e.related_member_id ?? e.owner_member_id ?? undefined, allDay: e.all_day, s: { kind: 'event', ownerId: e.owner_member_id, relatedId: e.related_member_id } })
     for (const b of busy ?? []) {
       if (b.source === 'task' || (b.source === 'event' && visible.has(b.source_id))) continue
-      items.push({ id: b.source + b.source_id + b.starts_at, at: b.starts_at, end: b.ends_at, title: b.title, who: b.member_id })
+      items.push({ id: b.source + b.source_id + b.starts_at, at: b.starts_at, end: b.ends_at, title: b.title, who: b.member_id, s: { kind: b.source === 'schedule' ? 'schedule' : b.source === 'block' ? 'block' : 'busy', memberId: b.member_id } })
     }
-    for (const t of todayTasks) items.push({ id: t.id, at: t.due_at!, title: t.title, who: t.assignee_member_id ?? undefined, link: `/tasks/${t.id}`, open: !t.assignee_member_id })
+    for (const t of todayTasks) items.push({ id: t.id, at: t.due_at!, title: t.title, who: t.assignee_member_id ?? undefined, link: `/tasks/${t.id}`, open: !t.assignee_member_id, s: { kind: 'task', memberId: t.assignee_member_id, routine: !!(t.series_id || t.recurrence) } })
     return items.sort((a, b) => (a.at > b.at ? 1 : -1))
   }, [events, busy, todayTasks])
-  const upcoming = timeline.filter((i) => (i.end ?? i.at) >= now.toISOString()).slice(0, 5)
+  const [scope, setScope] = useScope('homebase:home-view')
+  const upcoming = timeline.filter((i) => (i.end ?? i.at) >= now.toISOString() && inScope(i.s, scope, me?.id)).slice(0, 5)
 
   const problems = needsYou.length + myRoutineAsks.length + (st?.is_overdue ? 1 : 0)
   const firstName = me?.display_name.replace(/\s*\(.*\)/, '').split(' ')[0]
@@ -188,8 +190,9 @@ export default function HomePage() {
       </Link>
 
       <SectionTitle action={<Link to="/calendar">Calendar</Link>}>Coming up</SectionTitle>
+      <div className="mb-3" data-testid="home-scope"><Segmented value={scope} onChange={setScope} options={SCOPE_OPTIONS} /></div>
       {upcoming.length === 0 ? (
-        <div className="card"><Empty title="Nothing else today">Tap + to add a task or event.</Empty></div>
+        <div className="card"><Empty title={scope === 'mine' ? 'Nothing else on your schedule today' : scope === 'family' ? 'No more family plans or routines today' : 'Nothing else today'}>Tap + to add a task or event.</Empty></div>
       ) : (
         <List>
           {upcoming.map((i) => {

@@ -181,6 +181,10 @@
 ## Calendar filters (Calendar tab)
 - The grid (week dots and month view) shows one person's things: **Me** by default, or tap a name, or **Everyone**. The day list below always shows everyone.
 - **Tasks** and **Routines** buttons hide or show tasks and repeating routines on the grid. Choices are remembered on the device.
+- **All / My schedule / Family & routines** (Calendar, and Home's "Coming up"; each remembered on the device):
+  - **My schedule:** your weekly schedule (classes, work), your busy times, events that are just yours (including from Apple/Google) and your one-off tasks.
+  - **Family & routines:** everything else, i.e. routines (anyone's), family events, and other people's things. On the calendar grid it shows events and tasks, not other people's weekly schedules.
+  - **All:** everything. The people chips and the Routines button only show here.
 
 ## Apple Calendar (Settings → Apple Calendar)
 **Homebase → Apple:** "Make my calendar link" gives a private subscription link (`calendar-feed` function).
