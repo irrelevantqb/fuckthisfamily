@@ -11,6 +11,7 @@ import { routineLabel, whoLabel } from '../components/routines'
 import { BreaksSection } from '../components/breaks'
 import { fmtDay, inTz } from '../lib/time'
 import type { Task } from '../lib/types'
+import { tr } from '../lib/i18n'
 
 type Tab = 'needs' | 'mine' | 'all' | 'routines' | 'done'
 const ACTIVE = ['unassigned', 'requested', 'accepted', 'in_progress', 'declined', 'overdue']
@@ -43,28 +44,28 @@ export default function TasksPage() {
   // group by day for scanning
   const groups = new Map<string, Task[]>()
   for (const t of list) {
-    const key = t.due_at ? fmtDay(inTz(t.due_at, tz), tz) : 'Any time'
+    const key = t.due_at ? fmtDay(inTz(t.due_at, tz), tz) : tr("Any time")
     groups.set(key, [...(groups.get(key) ?? []), t])
   }
 
   return (
     <div>
-      <PageHeader title="Tasks" action={<div className="flex gap-2">
-        <IconButton label="Recently deleted" onClick={() => nav('/deleted')}><Trash2 /></IconButton>
-        <IconButton label="New task" onClick={() => setOpen(true)}><Plus /></IconButton>
+      <PageHeader title={tr("Tasks")} action={<div className="flex gap-2">
+        <IconButton label={tr("Recently deleted")} onClick={() => nav('/deleted')}><Trash2 /></IconButton>
+        <IconButton label={tr("New task")} onClick={() => setOpen(true)}><Plus /></IconButton>
       </div>} />
       <div className="sticky top-0 z-20 -mx-5 bg-canvas/80 px-5 py-2 backdrop-blur-xl">
         <Segmented value={tab} onChange={setTab} options={[
-          { value: 'needs', label: `Open${lists.needs.length ? ` ${lists.needs.length}` : ''}` },
-          { value: 'mine', label: `Mine${lists.mine.length ? ` ${lists.mine.length}` : ''}` },
-          { value: 'all', label: 'All' }, { value: 'routines', label: 'Routines' }, { value: 'done', label: 'Done' },
+          { value: 'needs', label: `${tr('Open')}${lists.needs.length ? ` ${lists.needs.length}` : ''}` },
+          { value: 'mine', label: `${tr('Mine')}${lists.mine.length ? ` ${lists.mine.length}` : ''}` },
+          { value: 'all', label: tr("All") }, { value: 'routines', label: tr("Routines") }, { value: 'done', label: tr("Done") },
         ]} />
       </div>
       {tab === 'routines' && (series ?? []).length > 0 && <div className="mt-2"><BreaksSection /></div>}
       {tab === 'routines' ? (
         (series ?? []).length === 0 ? (
-          <div className="mt-6"><Empty icon={<Repeat className="h-8 w-8" />} title="No routines yet" action={<Button onClick={() => setOpen(true)}>Create a task</Button>}>
-            Make a task repeat (like Mon–Fri) and pick one person to be responsible for it.
+          <div className="mt-6"><Empty icon={<Repeat className="h-8 w-8" />} title={tr("No routines yet")} action={<Button onClick={() => setOpen(true)}>{tr("Create a task")}</Button>}>
+            {tr("Make a task repeat (like Mon–Fri) and pick one person to be responsible for it.")}
           </Empty></div>
         ) : (
           <List className="mt-4">
@@ -72,8 +73,8 @@ export default function TasksPage() {
               const owner = memberById(x.owner_member_id)
               const waiting = (seriesReqs ?? []).find((r) => r.series_id === x.id)
               const sub = x.owner_status === 'pending' || waiting
-                ? `${routineLabel(x)} · Waiting for ${memberById((waiting ?? { requested_member_id: x.owner_member_id }).requested_member_id)?.display_name ?? 'an answer'}`
-                : whoLabel(x, memberById) ?? (x.owner_status === 'none' ? `${routineLabel(x)} · No one responsible` : routineLabel(x))
+                ? tr("{x} · Waiting for {waiting}", { x: routineLabel(x), waiting: memberById((waiting ?? { requested_member_id: x.owner_member_id }).requested_member_id)?.display_name ?? tr("an answer") })
+                : whoLabel(x, memberById) ?? (x.owner_status === 'none' ? tr("{x} · No one responsible", { x: routineLabel(x) }) : routineLabel(x))
               return (
                 <ListRow key={x.id} to={`/routines/${x.id}`} label={x.title} sub={sub}
                   icon={owner && x.owner_status === 'accepted' ? <Avatar member={owner} size={36} /> : <Repeat />} />
@@ -83,9 +84,9 @@ export default function TasksPage() {
         )
       ) : isLoading ? <Spinner /> : list.length === 0 ? (
         <div className="mt-6">
-          <Empty icon={<CheckSquare className="h-8 w-8" />} title={tab === 'needs' ? 'Every task has an owner 🎉' : tab === 'mine' ? 'Nothing on your plate' : 'No tasks here yet'}
-            action={<Button onClick={() => setOpen(true)}>Create a task</Button>}>
-            {tab === 'needs' ? 'Open tasks and declined requests show up here.' : 'Create a task, ask someone for help, or make it open for anyone to claim.'}
+          <Empty icon={<CheckSquare className="h-8 w-8" />} title={tab === 'needs' ? tr("Every task has an owner 🎉") : tab === 'mine' ? tr("Nothing on your plate") : tr("No tasks here yet")}
+            action={<Button onClick={() => setOpen(true)}>{tr("Create a task")}</Button>}>
+            {tab === 'needs' ? tr("Open tasks and declined requests show up here.") : tr("Create a task, ask someone for help, or make it open for anyone to claim.")}
           </Empty>
         </div>
       ) : (
@@ -95,13 +96,13 @@ export default function TasksPage() {
             <div className="space-y-2.5">{items.map((t) => t.status === 'cancelled' && (isAdmin || t.created_by_member_id === me?.id || t.assignee_member_id === me?.id) ? (
               <div key={t.id} className="flex items-center gap-2">
                 <div className="min-w-0 flex-1"><TaskCard task={t} /></div>
-                <IconButton label={`Delete ${t.title}`} onClick={() => del.task(t)}><Trash2 /></IconButton>
+                <IconButton label={tr("Delete {t}", { t: t.title })} onClick={() => del.task(t)}><Trash2 /></IconButton>
               </div>
             ) : <TaskCard key={t.id} task={t} request={reqByTask.get(t.id)} />)}</div>
           </div>
         ))
       )}
-      {tab === 'done' && <button onClick={() => nav('/deleted')} className="mx-auto mt-6 flex items-center gap-1.5 text-sm text-muted"><Trash2 className="h-4 w-4" />Recently deleted</button>}
+      {tab === 'done' && <button onClick={() => nav('/deleted')} className="mx-auto mt-6 flex items-center gap-1.5 text-sm text-muted"><Trash2 className="h-4 w-4" />{tr("Recently deleted")}</button>}
       <TaskFormSheet open={open} onClose={() => setOpen(false)} />
     </div>
   )

@@ -6,6 +6,7 @@ import { Toaster } from 'sonner'
 import type { Member, TaskStatus } from '../lib/types'
 import { getTheme, useTheme, type ThemePref } from '../app/theme'
 import { usePhotoUrl } from '../lib/photos'
+import { tr } from '../lib/i18n'
 
 export function ThemedToaster() {
   const dark = typeof document !== 'undefined' && document.documentElement.classList.contains('dark')
@@ -66,7 +67,7 @@ export function Sheet({ open, onClose, title, children, footer }: { open: boolea
         <div className="mx-auto mt-2.5 h-1.5 w-10 rounded-full bg-line-strong" />
         <div className="flex items-center justify-between px-6 pb-2 pt-3">
           <h3 className="font-display text-[24px] font-normal">{title}</h3>
-          <button onClick={onClose} className="rounded-full px-3 py-1.5 text-sm font-medium text-muted hover:bg-soft">Close</button>
+          <button onClick={onClose} className="rounded-full px-3 py-1.5 text-sm font-medium text-muted hover:bg-soft">{tr("Close")}</button>
         </div>
         <div className="flex-1 overflow-y-auto px-6 pb-5">{children}</div>
         {footer && <div className="safe-bottom px-6 pb-4 pt-2">{footer}</div>}
@@ -103,14 +104,14 @@ export function Badge({ children, tone = 'stone', className }: { children: React
 }
 
 export const STATUS: Record<TaskStatus, [string, Tone]> = {
-  unassigned: ['Open', 'amber'],
-  requested: ['Waiting', 'blue'],
-  accepted: ['Accepted', 'green'],
-  in_progress: ['In progress', 'violet'],
-  completed: ['Done', 'stone'],
-  declined: ['Declined', 'red'],
-  overdue: ['Overdue', 'red'],
-  cancelled: ['Cancelled', 'stone'],
+  unassigned: [tr("Open"), 'amber'],
+  requested: [tr("Waiting"), 'blue'],
+  accepted: [tr("Accepted"), 'green'],
+  in_progress: [tr("In progress"), 'violet'],
+  completed: [tr("Done"), 'stone'],
+  declined: [tr("Declined"), 'red'],
+  overdue: [tr("Overdue"), 'red'],
+  cancelled: [tr("Cancelled"), 'stone'],
 }
 export function StatusBadge({ status }: { status: TaskStatus }) {
   const [label, tone] = STATUS[status]
@@ -219,7 +220,7 @@ export function PageHeader({ title, subtitle, action, back }: { title: string; s
     <div className="pb-4 pt-3">
       {back && (
         <div className="mb-4">
-          <IconButton label="Back" onClick={() => (typeof back === 'string' ? nav(back) : nav(-1))}><ChevronLeft /></IconButton>
+          <IconButton label={tr("Back")} onClick={() => (typeof back === 'string' ? nav(back) : nav(-1))}><ChevronLeft /></IconButton>
         </div>
       )}
       <div className="flex items-end justify-between gap-3">
@@ -269,5 +270,5 @@ export function IconTile({ icon, label, sub, onClick, active, disabled }: { icon
 
 export function ThemePicker() {
   const [pref, setPref] = useTheme()
-  return <Segmented<ThemePref> value={pref} onChange={setPref} options={[{ value: 'system', label: 'Auto' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }]} />
+  return <Segmented<ThemePref> value={pref} onChange={setPref} options={[{ value: 'system', label: tr("Auto") }, { value: 'light', label: tr("Light") }, { value: 'dark', label: tr("Dark") }]} />
 }

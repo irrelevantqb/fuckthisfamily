@@ -11,19 +11,20 @@ import type { Priority, Suggestion, Task, TaskKind, TaskRequest } from '../lib/t
 import { useHH } from '../app/household'
 import { repeatLabel } from '../lib/recurrence'
 import { Avatar, Badge, Button, Chip, Field, Sheet, StatusDot } from './ui'
-import { format } from 'date-fns'
+import { format } from '../lib/dates'
 import { TZDate } from '@date-fns/tz'
 import { useQueryClient } from '@tanstack/react-query'
+import { tr } from '../lib/i18n'
 
 export const KIND_META: Record<TaskKind, { label: string; icon: typeof Car }> = {
-  general: { label: 'Task', icon: CheckCircle2 },
-  pickup: { label: 'Pickup', icon: Car },
-  dropoff: { label: 'Drop-off', icon: Bus },
-  errand: { label: 'Errand', icon: ShoppingBag },
-  appointment: { label: 'Appointment', icon: Stethoscope },
-  chore: { label: 'Chore', icon: Wrench },
-  dog_potty: { label: 'Dog potty', icon: Dog },
-  dog_care: { label: 'Dog care', icon: Dog },
+  general: { label: tr("Task"), icon: CheckCircle2 },
+  pickup: { label: tr("Pickup"), icon: Car },
+  dropoff: { label: tr("Drop-off"), icon: Bus },
+  errand: { label: tr("Errand"), icon: ShoppingBag },
+  appointment: { label: tr("Appointment"), icon: Stethoscope },
+  chore: { label: tr("Chore"), icon: Wrench },
+  dog_potty: { label: tr("Dog potty"), icon: Dog },
+  dog_care: { label: tr("Dog care"), icon: Dog },
 }
 
 /** Past its time and still open: someone can tick it off (for the person responsible, too). */
@@ -39,12 +40,12 @@ export function useMarkDone() {
   const refresh = () => ['tasks', 'task', 'requests', 'activity', 'busy', 'chat-tasks'].forEach((k) => qc.invalidateQueries({ queryKey: [k] }))
   return async (task: Pick<Task, 'id' | 'title' | 'assignee_member_id'>) => {
     const who = task.assignee_member_id && task.assignee_member_id !== me?.id ? memberById(task.assignee_member_id) : undefined
-    if (!confirm(who ? `Mark “${task.title}” done for ${who.display_name}?` : `Mark “${task.title}” done?`)) return false
+    if (!confirm(who ? tr("Mark “{task}” done for {who}?", { task: task.title, who: who.display_name }) : tr("Mark “{task}” done?", { task: task.title }))) return false
     try {
       must(await supabase.rpc('complete_task', { p_task: task.id }))
       refresh()
-      toast.success(who ? `Done for ${who.display_name.split(' ')[0]} — they’ll be told` : 'Marked done 🎉', {
-        action: { label: 'Undo', onClick: async () => {
+      toast.success(who ? tr("Done for {v} — they’ll be told", { v: who.display_name.split(' ')[0] }) : tr("Marked done 🎉"), {
+        action: { label: tr("Undo"), onClick: async () => {
           try { must(await supabase.rpc('reopen_task', { p_task: task.id })); refresh() } catch (e) { toast.error(errorMessage(e)) }
         } },
       })
@@ -72,15 +73,15 @@ export function TaskCard({ task, request }: { task: Task; request?: TaskRequest;
           <span className="mt-0.5 flex items-center gap-2 truncate text-[13px] text-muted">
             <span>{fmtWhen(task.due_at, tz)}</span>
             <span className="text-line-strong">·</span>
-            {task.help_wanted && !done ? <span className="font-medium text-ink">{assignee?.display_name ?? 'Someone'} needs help</span>
-              : task.status === 'requested' && asked ? <span>Asked {asked.display_name}</span> : <StatusDot status={task.status} />}
+            {task.help_wanted && !done ? <span className="font-medium text-ink">{assignee?.display_name ?? tr("Someone")} {tr("needs help")}</span>
+              : task.status === 'requested' && asked ? <span>{tr("Asked")} {asked.display_name}</span> : <StatusDot status={task.status} />}
             {task.recurrence && <span className="inline-flex items-center gap-1"><Repeat className="h-3 w-3" />{repeatLabel(task.recurrence)}</span>}
           </span>
         </span>
         {assignee ? <Avatar member={assignee} size={32} /> : !done && <span className="flex h-8 w-8 items-center justify-center rounded-full border border-dashed border-line-strong text-sm text-muted">?</span>}
       </button>
       {late && (
-        <button type="button" aria-label={`Mark ${task.title} done`} onClick={() => markDone(task)}
+        <button type="button" aria-label={tr("Mark {task} done", { task: task.title })} onClick={() => markDone(task)}
           className="group mr-3 flex h-10 w-10 shrink-0 items-center justify-center rounded-full ring-2 ring-line-strong transition active:scale-90 active:bg-ok active:ring-ok">
           <Check className="h-5 w-5 text-muted transition group-active:text-white" strokeWidth={2.5} />
         </button>
@@ -90,10 +91,10 @@ export function TaskCard({ task, request }: { task: Task; request?: TaskRequest;
 }
 
 const STATE_LABEL: Record<Suggestion['state'], [string, 'green' | 'amber' | 'red' | 'blue']> = {
-  available: ['Available', 'green'],
-  assigned_elsewhere: ['Has another task', 'blue'],
-  busy: ['Busy', 'amber'],
-  unavailable: ['Unavailable', 'red'],
+  available: [tr("Available"), 'green'],
+  assigned_elsewhere: [tr("Has another task"), 'blue'],
+  busy: [tr("Busy"), 'amber'],
+  unavailable: [tr("Unavailable"), 'red'],
 }
 
 /** Availability panel: never assigns, only informs the choice. */
@@ -103,8 +104,8 @@ export function AvailabilityPanel({ from, to, excludeTask, selected, onSelect, m
 }) {
   const { hid } = useHH()
   const { data, isLoading, error } = useSuggestions(hid, from, to, excludeTask)
-  if (!from) return <p className="muted text-sm">Pick a date and time to see who’s free.</p>
-  if (isLoading) return <p className="muted text-sm">Checking everyone’s schedules…</p>
+  if (!from) return <p className="muted text-sm">{tr("Pick a date and time to see who’s free.")}</p>
+  if (isLoading) return <p className="muted text-sm">{tr("Checking everyone’s schedules…")}</p>
   if (error) return <p className="text-sm text-red-600">{errorMessage(error)}</p>
   const list = (data ?? []).filter((s) => !hide.includes(s.member_id))
   const best = list.find((s) => s.state === 'available' && !s.overloaded && s.has_account && s.member_id !== meId)
@@ -119,23 +120,23 @@ export function AvailabilityPanel({ from, to, excludeTask, selected, onSelect, m
             <Avatar member={s} size={32} />
             <span className="min-w-0 flex-1">
               <span className="flex flex-wrap items-center gap-2 font-semibold">
-                {s.display_name}{s.member_id === meId && <span className="muted text-xs">(you)</span>}
-                {best?.member_id === s.member_id && <Badge tone="brand"><Sparkles className="h-3 w-3" />Suggested</Badge>}
+                {s.display_name}{s.member_id === meId && <span className="muted text-xs">{tr("(you)")}</span>}
+                {best?.member_id === s.member_id && <Badge tone="brand"><Sparkles className="h-3 w-3" />{tr("Suggested")}</Badge>}
               </span>
               <span className="muted block truncate text-xs">
-                {s.reasons.length ? s.reasons.join(' · ') : 'Nothing on the calendar — still ask first'}
-                {` · ${s.tasks_that_day} task${s.tasks_that_day === 1 ? '' : 's'} that day`}
+                {s.reasons.length ? s.reasons.join(' · ') : tr("Nothing on the calendar — still ask first")}
+                {tr(" · {tasks_that_day} task{v} that day", { tasks_that_day: s.tasks_that_day, v: s.tasks_that_day === 1 ? '' : 's' })}
                 {!s.has_account && ' · hasn’t joined yet'}
               </span>
             </span>
             <span className="flex flex-col items-end gap-1">
               <Badge tone={tone}>{label}</Badge>
-              {s.overloaded && <Badge tone="amber"><AlertTriangle className="h-3 w-3" />Busy day</Badge>}
+              {s.overloaded && <Badge tone="amber"><AlertTriangle className="h-3 w-3" />{tr("Busy day")}</Badge>}
             </span>
           </button>
         )
       })}
-      <p className="muted text-xs">Free time on the calendar doesn’t mean someone agreed — they’ll get a request to accept or decline.</p>
+      <p className="muted text-xs">{tr("Free time on the calendar doesn’t mean someone agreed — they’ll get a request to accept or decline.")}</p>
     </div>
   )
 }
@@ -159,16 +160,16 @@ export function AskWhoPicker({ from, to, excludeTask, value, onChange, exclude =
       {groups && others > 0 && (
         <div className="mb-3 grid grid-cols-2 gap-2">
           <button type="button" className={chip(value === 'everyone')} onClick={() => onChange('everyone')}>
-            <span className="text-sm font-semibold">Everyone</span>
-            <span className="text-xs opacity-70">{others} {others === 1 ? 'person' : 'people'} · first yes wins</span>
+            <span className="text-sm font-semibold">{tr("Everyone")}</span>
+            <span className="text-xs opacity-70">{others} {others === 1 ? 'person' : 'people'} {tr("· first yes wins")}</span>
           </button>
           <button type="button" className={chip(value === 'available')} disabled={!!from && free === 0} onClick={() => onChange('available')}>
-            <span className="text-sm font-semibold">Whoever’s free</span>
-            <span className="text-xs opacity-70">{!from ? 'pick a time first' : free === 0 ? 'nobody is free then' : `${free} free then`}</span>
+            <span className="text-sm font-semibold">{tr("Whoever’s free")}</span>
+            <span className="text-xs opacity-70">{!from ? tr("pick a time first") : free === 0 ? tr("nobody is free then") : tr("{free} free then", { free: free })}</span>
           </button>
         </div>
       )}
-      {groups && others > 0 && <div className="mb-2 px-1 text-sm font-semibold text-muted">Or ask one person</div>}
+      {groups && others > 0 && <div className="mb-2 px-1 text-sm font-semibold text-muted">{tr("Or ask one person")}</div>}
       <AvailabilityPanel from={from} to={to} excludeTask={excludeTask} meId={me?.id} hide={skip}
         selected={value && value !== 'everyone' && value !== 'available' ? value : null}
         onSelect={(id) => !skip.includes(id) && onChange(id)} />
@@ -220,10 +221,10 @@ export function TaskFormSheet({ open, onClose, initial }: { open: boolean; onClo
   ], [children, pets])
 
   async function save() {
-    if (d.mode === 'request' && !d.member) { toast.error('Choose who to ask, or make it an open task.'); return }
+    if (d.mode === 'request' && !d.member) { toast.error(tr("Choose who to ask, or make it an open task.")); return }
     // "Everyone" / "Whoever's free" only for one-off tasks; routines ask one person to own them
     const group = d.repeat === 'none' && d.mode === 'request' && (d.member === 'everyone' || d.member === 'available')
-    if (d.repeat !== 'none' && (d.member === 'everyone' || d.member === 'available')) { toast.error('Choose one person to be responsible.'); return }
+    if (d.repeat !== 'none' && (d.member === 'everyone' || d.member === 'available')) { toast.error(tr("Choose one person to be responsible.")); return }
     setBusy(true)
     try {
       const checklist = d.checklist.split('\n').map((t) => t.trim()).filter(Boolean).map((text) => ({ text, done: false }))
@@ -248,26 +249,26 @@ export function TaskFormSheet({ open, onClose, initial }: { open: boolean; onClo
       qc.invalidateQueries({ queryKey: ['series'] })
       if (recurrence) {
         const t = must(await supabase.from('tasks').select('series_id').eq('id', id).single()) as { series_id: string | null }
-        toast.success(d.mode === 'request' ? 'Asked them to be responsible' : d.mode === 'self' ? 'Routine added — it’s yours' : 'Routine added')
+        toast.success(d.mode === 'request' ? tr("Asked them to be responsible") : d.mode === 'self' ? tr("Routine added — it’s yours") : tr("Routine added"))
         onClose()
         nav(t.series_id ? `/routines/${t.series_id}` : `/tasks/${id}`)
         return
       }
-      toast.success(group ? (d.member === 'available' ? 'Asked whoever’s free — first yes takes it' : 'Asked everyone — first yes takes it') : d.mode === 'request' ? 'Request sent' : d.mode === 'self' ? 'Task added — it’s yours' : 'Open task created — the family was notified')
+      toast.success(group ? (d.member === 'available' ? tr("Asked whoever’s free — first yes takes it") : tr("Asked everyone — first yes takes it")) : d.mode === 'request' ? tr("Request sent") : d.mode === 'self' ? tr("Task added — it’s yours") : tr("Open task created — the family was notified"))
       onClose()
       nav(`/tasks/${id}`)
     } catch (e) { toast.error(errorMessage(e)) } finally { setBusy(false) }
   }
 
   return (
-    <Sheet open={open} onClose={onClose} title="New task" footer={
+    <Sheet open={open} onClose={onClose} title={tr("New task")} footer={
       <Button size="lg" className="w-full" onClick={save} loading={busy} disabled={!d.title.trim()}>
-        {d.repeat !== 'none' ? (d.mode === 'request' ? 'Create & ask' : 'Create routine')
-          : d.mode === 'request' ? 'Send request' : d.mode === 'self' ? 'Add & take it' : 'Create open task'}
+        {d.repeat !== 'none' ? (d.mode === 'request' ? tr("Create & ask") : tr("Create routine"))
+          : d.mode === 'request' ? tr("Send request") : d.mode === 'self' ? tr("Add & take it") : tr("Create open task")}
       </Button>
     }>
-      <Field label="What needs to get done?">
-        <input className="input" autoFocus placeholder="Pick up Mia from school" value={d.title} onChange={(e) => set('title', e.target.value)} />
+      <Field label={tr("What needs to get done?")}>
+        <input className="input" autoFocus placeholder={tr("Pick up Mia from school")} value={d.title} onChange={(e) => set('title', e.target.value)} />
       </Field>
       <div className="-mx-1 mb-3 flex gap-2 overflow-x-auto px-1 pb-1">
         {(['general', 'pickup', 'dropoff', 'errand', 'appointment', 'chore', 'dog_care'] as TaskKind[]).map((k) => (
@@ -275,28 +276,28 @@ export function TaskFormSheet({ open, onClose, initial }: { open: boolean; onClo
         ))}
       </div>
       <div className="grid grid-cols-2 gap-3">
-        <Field label="Date"><input type="date" className="input" value={d.date} onChange={(e) => set('date', e.target.value)} /></Field>
-        <Field label="Start time"><input type="time" className="input" value={d.time} onChange={(e) => set('time', e.target.value)} /></Field>
-        <Field label="Takes about">
+        <Field label={tr("Date")}><input type="date" className="input" value={d.date} onChange={(e) => set('date', e.target.value)} /></Field>
+        <Field label={tr("Start time")}><input type="time" className="input" value={d.time} onChange={(e) => set('time', e.target.value)} /></Field>
+        <Field label={tr("Takes about")}>
           <select className="input" value={d.duration} onChange={(e) => set('duration', Number(e.target.value))}>
             {[5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240].map((m) => <option key={m} value={m}>{durationLabel(m)}</option>)}
           </select>
         </Field>
-        <Field label="For">
+        <Field label={tr("For")}>
           <select className="input" value={d.related} onChange={(e) => set('related', e.target.value)}>
             <option value="">—</option>
             {relatedOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
           </select>
         </Field>
       </div>
-      <Field label="Location"><input className="input" placeholder="Maple Elementary, front gate" value={d.location} onChange={(e) => set('location', e.target.value)} /></Field>
+      <Field label={tr("Location")}><input className="input" placeholder={tr("Maple Elementary, front gate")} value={d.location} onChange={(e) => set('location', e.target.value)} /></Field>
 
-      <Field label="Repeat">
+      <Field label={tr("Repeat")}>
             <div className="no-scrollbar flex gap-2 overflow-x-auto">
-              <Chip active={d.repeat === 'none'} onClick={() => set('repeat', 'none')}>Never</Chip>
-              <Chip active={d.repeat === 'daily'} onClick={() => setD((x) => ({ ...x, repeat: 'daily', ...ownerDefault(x) }))}>Every day</Chip>
-              <Chip active={d.repeat === 'weekly' && d.repeatDays.slice().sort().join() === '1,2,3,4,5'} onClick={() => setD((x) => ({ ...x, repeat: 'weekly', repeatDays: [1, 2, 3, 4, 5], ...ownerDefault(x) }))}>Mon–Fri</Chip>
-              <Chip active={d.repeat === 'weekly' && d.repeatDays.slice().sort().join() !== '1,2,3,4,5'} onClick={() => setD((x) => ({ ...x, repeat: 'weekly', ...ownerDefault(x), repeatDays: x.repeatDays.length && x.repeatDays.slice().sort().join() !== '1,2,3,4,5' ? x.repeatDays : [] }))}>Pick days</Chip>
+              <Chip active={d.repeat === 'none'} onClick={() => set('repeat', 'none')}>{tr("Never")}</Chip>
+              <Chip active={d.repeat === 'daily'} onClick={() => setD((x) => ({ ...x, repeat: 'daily', ...ownerDefault(x) }))}>{tr("Every day")}</Chip>
+              <Chip active={d.repeat === 'weekly' && d.repeatDays.slice().sort().join() === '1,2,3,4,5'} onClick={() => setD((x) => ({ ...x, repeat: 'weekly', repeatDays: [1, 2, 3, 4, 5], ...ownerDefault(x) }))}>{tr("Mon–Fri")}</Chip>
+              <Chip active={d.repeat === 'weekly' && d.repeatDays.slice().sort().join() !== '1,2,3,4,5'} onClick={() => setD((x) => ({ ...x, repeat: 'weekly', ...ownerDefault(x), repeatDays: x.repeatDays.length && x.repeatDays.slice().sort().join() !== '1,2,3,4,5' ? x.repeatDays : [] }))}>{tr("Pick days")}</Chip>
             </div>
             {d.repeat === 'weekly' && (
               <div className="mt-2 flex justify-between gap-1">{DAY_NAMES.map((n, i) => (
@@ -306,9 +307,9 @@ export function TaskFormSheet({ open, onClose, initial }: { open: boolean; onClo
           </Field>
 
       {d.repeat === 'none' ? (<>
-      <div className="mb-2 mt-1 text-sm font-semibold text-muted">Who should do it?</div>
+      <div className="mb-2 mt-1 text-sm font-semibold text-muted">{tr("Who should do it?")}</div>
       <div className="mb-3 grid grid-cols-3 gap-2">
-        {([['request', 'Ask someone'], ['open', 'Anyone can take it'], ['self', 'I’ll do it']] as const).map(([m, l]) => (
+        {([['request', tr("Ask someone")], ['open', tr("Anyone can take it")], ['self', tr("I’ll do it")]] as const).map(([m, l]) => (
           <button key={m} type="button" onClick={() => set('mode', m)}
             className={clsx('min-h-12 rounded-2xl px-2 text-sm font-semibold ring-1', d.mode === m ? 'bg-accent text-accent-fg ring-accent' : 'bg-surface ring-line')}>{l}</button>
         ))}
@@ -316,45 +317,45 @@ export function TaskFormSheet({ open, onClose, initial }: { open: boolean; onClo
       <AskWhoPicker from={from} to={to} value={d.mode === 'request' ? d.member : null}
         onChange={(id) => setD((x) => ({ ...x, mode: 'request', member: id }))} />
       {d.mode === 'request' && (
-        <Field label="Message (optional)"><input className="input" placeholder="Can you grab her today?" value={d.message} onChange={(e) => set('message', e.target.value)} /></Field>
+        <Field label={tr("Message (optional)")}><input className="input" placeholder={tr("Can you grab her today?")} value={d.message} onChange={(e) => set('message', e.target.value)} /></Field>
       )}
       </>) : (<>
-        <div className="mb-2 mt-1 text-sm font-semibold text-muted">Who’s responsible?</div>
+        <div className="mb-2 mt-1 text-sm font-semibold text-muted">{tr("Who’s responsible?")}</div>
         <div className="no-scrollbar -mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
           {owners.map((m) => {
             const active = m.id === me?.id ? d.mode === 'self' : d.mode === 'request' && d.member === m.id
             return (
               <button key={m.id} type="button" onClick={() => m.id === me?.id ? set('mode', 'self') : setD((x) => ({ ...x, mode: 'request', member: m.id }))}
                 className={clsx('flex shrink-0 items-center gap-2 rounded-full py-1.5 pl-1.5 pr-4 text-sm font-medium ring-1', active ? 'bg-accent text-accent-fg ring-accent' : 'bg-surface ring-line')}>
-                <Avatar member={m} size={28} />{m.id === me?.id ? 'Me' : m.display_name}
+                <Avatar member={m} size={28} />{m.id === me?.id ? tr("Me") : m.display_name}
               </button>
             )
           })}
           <button type="button" onClick={() => set('mode', 'open')}
-            className={clsx('shrink-0 rounded-full px-4 py-1.5 text-sm font-medium ring-1', d.mode === 'open' ? 'bg-accent text-accent-fg ring-accent' : 'bg-surface ring-line')}>No one yet</button>
+            className={clsx('shrink-0 rounded-full px-4 py-1.5 text-sm font-medium ring-1', d.mode === 'open' ? 'bg-accent text-accent-fg ring-accent' : 'bg-surface ring-line')}>{tr("No one yet")}</button>
         </div>
         <p className="mb-3 ml-2 mt-2 text-xs text-muted">
-          {d.mode === 'self' ? 'Every day is yours. You can ask for help on any day.'
-            : d.mode === 'request' ? 'They get one request to accept. After that, every day is theirs.'
-            : 'Each day is open for anyone to take until someone becomes responsible.'}
+          {d.mode === 'self' ? tr("Every day is yours. You can ask for help on any day.")
+            : d.mode === 'request' ? tr("They get one request to accept. After that, every day is theirs.")
+            : tr("Each day is open for anyone to take until someone becomes responsible.")}
         </p>
         {d.mode === 'request' && (
-          <Field label="Message (optional)"><input className="input" placeholder="Could you own this one?" value={d.message} onChange={(e) => set('message', e.target.value)} /></Field>
+          <Field label={tr("Message (optional)")}><input className="input" placeholder={tr("Could you own this one?")} value={d.message} onChange={(e) => set('message', e.target.value)} /></Field>
         )}
       </>)}
 
-      <button type="button" className="mt-3 text-sm font-semibold text-ink" onClick={() => setMore(!more)}>{more ? 'Fewer options' : 'More options (priority, checklist, reminders)'}</button>
+      <button type="button" className="mt-3 text-sm font-semibold text-ink" onClick={() => setMore(!more)}>{more ? tr("Fewer options") : tr("More options (priority, checklist, reminders)")}</button>
       {more && (
         <div className="mt-3">
-          <Field label="Priority">
+          <Field label={tr("Priority")}>
             <div className="flex gap-2">{(['low', 'normal', 'high', 'urgent'] as Priority[]).map((p) => <Chip key={p} active={d.priority === p} onClick={() => set('priority', p)}>{p[0].toUpperCase() + p.slice(1)}</Chip>)}</div>
           </Field>
-          <Field label="Checklist" hint="One item per line"><textarea className="input min-h-20" placeholder={'Milk\nEggs'} value={d.checklist} onChange={(e) => set('checklist', e.target.value)} /></Field>
-          <Field label="Notes"><textarea className="input min-h-20" placeholder="Anything the person doing it should know" value={d.notes} onChange={(e) => set('notes', e.target.value)} /></Field>
-          <Field label="Remind the person responsible">
+          <Field label={tr("Checklist")} hint={tr("One item per line")}><textarea className="input min-h-20" placeholder={'Milk\nEggs'} value={d.checklist} onChange={(e) => set('checklist', e.target.value)} /></Field>
+          <Field label={tr("Notes")}><textarea className="input min-h-20" placeholder={tr("Anything the person doing it should know")} value={d.notes} onChange={(e) => set('notes', e.target.value)} /></Field>
+          <Field label={tr("Remind the person responsible")}>
             <div className="flex flex-wrap gap-2">{[0, 5, 15, 30, 60, 1440].map((m) => (
               <Chip key={m} active={d.reminders.includes(m)} onClick={() => set('reminders', d.reminders.includes(m) ? d.reminders.filter((x) => x !== m) : [...d.reminders, m])}>
-                {m === 0 ? 'At start' : m === 1440 ? '1 day before' : `${m} min before`}
+                {m === 0 ? tr("At start") : m === 1440 ? '1 day before' : tr("{m} min before", { m: m })}
               </Chip>))}</div>
           </Field>
         </div>
@@ -373,13 +374,13 @@ export function TimePickerSheet({ open, onClose, initialIso, title, onPick }: { 
   const [busy, setBusy] = useState(false)
   return (
     <Sheet open={open} onClose={onClose} title={title} footer={
-      <Button className="w-full" loading={busy} onClick={async () => { setBusy(true); try { await onPick(localToIso(date, time, tz), msg); onClose() } finally { setBusy(false) } }}>Send</Button>
+      <Button className="w-full" loading={busy} onClick={async () => { setBusy(true); try { await onPick(localToIso(date, time, tz), msg); onClose() } finally { setBusy(false) } }}>{tr("Send")}</Button>
     }>
       <div className="grid grid-cols-2 gap-3">
-        <Field label="Date"><input type="date" className="input" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
-        <Field label="Time"><input type="time" className="input" value={time} onChange={(e) => setTime(e.target.value)} /></Field>
+        <Field label={tr("Date")}><input type="date" className="input" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
+        <Field label={tr("Time")}><input type="time" className="input" value={time} onChange={(e) => setTime(e.target.value)} /></Field>
       </div>
-      <Field label="Message (optional)"><input className="input" value={msg} onChange={(e) => setMsg(e.target.value)} /></Field>
+      <Field label={tr("Message (optional)")}><input className="input" value={msg} onChange={(e) => setMsg(e.target.value)} /></Field>
     </Sheet>
   )
 }

@@ -1,7 +1,9 @@
 // All timestamps are stored in UTC. Everything shown to people uses the household's time zone,
 // including across daylight-saving changes (TZDate does the zone math).
 import { TZDate } from '@date-fns/tz'
-import { addDays, differenceInMinutes, format, isSameDay, startOfDay } from 'date-fns'
+import { addDays, differenceInMinutes, isSameDay, startOfDay } from 'date-fns'
+import { format } from './dates'
+import { getLang, tr } from './i18n'
 
 export function inTz(iso: string | Date | number, tz: string) {
   return new TZDate(typeof iso === 'string' ? new Date(iso).getTime() : +iso, tz)
@@ -18,19 +20,19 @@ export function fmtTime(iso: string | null | undefined, tz: string) {
 }
 /** "Today 3:00 PM", "Tomorrow 9:00 AM", "Thu, Dec 18 2:00 PM" */
 export function fmtWhen(iso: string | null | undefined, tz: string) {
-  if (!iso) return 'Any time'
+  if (!iso) return tr("Any time")
   const d = inTz(iso, tz)
   const now = nowIn(tz)
   const t = format(d, 'h:mm a')
-  if (isSameDay(d, now)) return `Today ${t}`
-  if (isSameDay(d, addDays(now, 1))) return `Tomorrow ${t}`
-  if (isSameDay(d, addDays(now, -1))) return `Yesterday ${t}`
+  if (isSameDay(d, now)) return tr('Today {t}', { t })
+  if (isSameDay(d, addDays(now, 1))) return tr('Tomorrow {t}', { t })
+  if (isSameDay(d, addDays(now, -1))) return tr('Yesterday {t}', { t })
   return format(d, 'EEE, MMM d') + ' ' + t
 }
 export function fmtDay(d: Date, tz: string) {
   const now = nowIn(tz)
-  if (isSameDay(d, now)) return 'Today'
-  if (isSameDay(d, addDays(now, 1))) return 'Tomorrow'
+  if (isSameDay(d, now)) return tr("Today")
+  if (isSameDay(d, addDays(now, 1))) return tr("Tomorrow")
   return format(d, 'EEEE, MMM d')
 }
 /** Local wall-clock (yyyy-MM-dd, HH:mm) in the household zone → ISO UTC string. */
@@ -57,21 +59,22 @@ export function relative(iso: string | null | undefined, now = new Date()) {
   const abs = Math.abs(mins)
   const h = Math.floor(abs / 60), m = abs % 60
   const span = h > 0 ? `${h}h ${m}m` : `${m}m`
-  if (abs < 1) return 'now'
-  return mins > 0 ? `in ${span}` : `${span} ago`
+  if (abs < 1) return tr('now')
+  return mins > 0 ? tr('in {span}', { span }) : tr('{span} ago', { span })
 }
 export function durationLabel(mins: number) {
-  if (mins < 60) return `${mins} min`
+  if (mins < 60) return tr('{n} min', { n: mins })
   const h = Math.floor(mins / 60), m = mins % 60
   return m ? `${h}h ${m}m` : `${h}h`
 }
 export function timeLabel(t: string | null | undefined) {
   if (!t) return ''
   const [h, m] = t.split(':').map(Number)
+  if (getLang() === 'vi') return `${h}:${String(m).padStart(2, '0')}`
   const ampm = h >= 12 ? 'PM' : 'AM'
   return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${ampm}`
 }
-export const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+export const DAY_NAMES = [tr("Sun"), tr("Mon"), tr("Tue"), tr("Wed"), tr("Thu"), tr("Fri"), tr("Sat")]
 export function browserTimezone() {
   try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Los_Angeles' } catch { return 'America/Los_Angeles' }
 }

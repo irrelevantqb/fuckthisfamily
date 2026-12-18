@@ -9,6 +9,10 @@ import { useNotifications } from '../lib/queries'
 import { supabase } from '../lib/supabase'
 import { fmtWhen } from '../lib/time'
 import { showError } from '../lib/errors'
+import { getLang, tr } from '../lib/i18n'
+import { viNotify } from '../../supabase/functions/_shared/vi_notify.ts'
+
+const note = (s: string | null) => (getLang() === 'vi' ? viNotify(s) : s ?? '')
 
 export default function NotificationsPage() {
   const { hid, me, tz } = useHH()
@@ -21,7 +25,7 @@ export default function NotificationsPage() {
     qc.invalidateQueries({ queryKey: ['notifications'] })
   }
   async function clearAll() {
-    if (!confirm('Clear all notifications? Chats are not affected.')) return
+    if (!confirm(tr("Clear all notifications? Chats are not affected."))) return
     const { error } = await supabase.rpc('clear_notifications', { p_household: hid })
     if (error) return showError(error)
     qc.invalidateQueries({ queryKey: ['notifications'] })
@@ -35,18 +39,18 @@ export default function NotificationsPage() {
 
   return (
     <div>
-      <PageHeader title="Notifications" subtitle="Reminders and updates for you" action={unread.length > 0 ? <Button variant="ghost" size="sm" onClick={markAll}><CheckCheck className="h-4 w-4" />Mark read</Button>
-        : (data ?? []).length > 0 && <Button variant="ghost" size="sm" onClick={clearAll}><Trash2 className="h-4 w-4" />Clear all</Button>} />
+      <PageHeader title={tr("Notifications")} subtitle={tr("Reminders and updates for you")} action={unread.length > 0 ? <Button variant="ghost" size="sm" onClick={markAll}><CheckCheck className="h-4 w-4" />{tr("Mark read")}</Button>
+        : (data ?? []).length > 0 && <Button variant="ghost" size="sm" onClick={clearAll}><Trash2 className="h-4 w-4" />{tr("Clear all")}</Button>} />
       {isLoading ? <Spinner /> : !data?.length ? (
-        <Empty icon={<Bell className="h-8 w-8" />} title="No notifications yet">Requests, reminders and daily briefings will appear here.</Empty>
+        <Empty icon={<Bell className="h-8 w-8" />} title={tr("No notifications yet")}>{tr("Requests, reminders and daily briefings will appear here.")}</Empty>
       ) : (
         <div className="card divide-y divide-line p-0">
           {data.map((n) => (
             <button key={n.id} onClick={() => n.url && nav(n.url)} className={clsx('flex w-full items-start gap-3 px-4 py-3 text-left', !n.read_at && 'bg-soft')}>
               <span className={clsx('mt-1.5 h-2 w-2 shrink-0 rounded-full', n.read_at ? 'bg-transparent' : 'bg-accent')} />
               <span className="min-w-0 flex-1">
-                <span className="block font-semibold">{n.title}</span>
-                {n.body && <span className="muted block whitespace-pre-line text-sm">{n.body}</span>}
+                <span className="block font-semibold">{note(n.title)}</span>
+                {n.body && <span className="muted block whitespace-pre-line text-sm">{note(n.body)}</span>}
                 <span className="muted mt-0.5 block text-xs">{fmtWhen(n.created_at, tz)}{n.push_status === 'quiet' && ' · held while you focused'}</span>
               </span>
             </button>

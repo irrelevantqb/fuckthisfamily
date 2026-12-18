@@ -3,6 +3,7 @@ import { toast } from 'sonner'
 import { supabase } from '../lib/supabase'
 import { must, showError } from '../lib/errors'
 import type { Task, TaskSeries } from '../lib/types'
+import { tr } from '../lib/i18n'
 
 const KEYS = ['tasks', 'task', 'requests', 'activity', 'busy', 'suggest', 'series', 'series-requests', 'deleted', 'notifications', 'my-asks']
 
@@ -15,9 +16,9 @@ export function useDeleteTask() {
       must(await supabase.rpc(del, arg))
       refresh(); after?.()
       toast.success(label, {
-        description: 'In Recently deleted for 30 days',
-        action: { label: 'Undo', onClick: async () => {
-          try { must(await supabase.rpc(restore, arg)); refresh(); toast.success('Brought back') } catch (e) { showError(e) }
+        description: tr("In Recently deleted for 30 days"),
+        action: { label: tr("Undo"), onClick: async () => {
+          try { must(await supabase.rpc(restore, arg)); refresh(); toast.success(tr("Brought back")) } catch (e) { showError(e) }
         } },
         duration: 8000,
       })

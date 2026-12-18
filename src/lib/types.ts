@@ -13,7 +13,7 @@ export interface Household {
 export interface Member {
   id: string; household_id: string; user_id: string | null; kind: 'adult' | 'child'; role: Role
   display_name: string; color: string; avatar_url: string | null; school: string | null; grade: string | null
-  dismissal_time: string | null; notes: string | null; share_calendar_details: boolean
+  dismissal_time: string | null; notes: string | null; share_calendar_details: boolean; language?: 'en' | 'vi'
 }
 export interface Pet {
   id: string; household_id: string; name: string; species: string; breed: string | null; birthday: string | null

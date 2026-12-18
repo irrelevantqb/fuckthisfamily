@@ -3,7 +3,8 @@ import { Check, Palmtree, Plus } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { useQueryClient } from '@tanstack/react-query'
-import { format, parseISO } from 'date-fns'
+import { parseISO } from 'date-fns'
+import { format } from '../lib/dates'
 import { useHH } from '../app/household'
 import { supabase } from '../lib/supabase'
 import { errorMessage, must } from '../lib/errors'
@@ -14,6 +15,7 @@ import { canManage } from '../pages/Schedule'
 import { todayStr } from '../lib/time'
 import type { RoutineBreak } from '../lib/types'
 import { Avatar, Button, Chip, Field, List, ListRow, SectionTitle, Sheet } from './ui'
+import { tr } from '../lib/i18n'
 
 export function breakDates(b: Pick<RoutineBreak, 'starts_on' | 'ends_on'>) {
   const a = parseISO(b.starts_on), z = parseISO(b.ends_on)
@@ -88,55 +90,55 @@ export function BreakSheet({ open, onClose, initial, preselect, people }: {
   async function save() {
     setBusy(true)
     try {
-      must(await supabase.rpc('save_routine_break', { p_household: hid, p_title: title.trim() || 'Break', p_from: from, p_to: to, p_series: picked, p_id: target?.id ?? null, p_schedules: scheds, p_members: who }))
-      refresh(); toast.success(`${title.trim() || 'Break'} saved — those days are off`); onClose()
+      must(await supabase.rpc('save_routine_break', { p_household: hid, p_title: title.trim() || tr("Break"), p_from: from, p_to: to, p_series: picked, p_id: target?.id ?? null, p_schedules: scheds, p_members: who }))
+      refresh(); toast.success(tr("{v} saved — those days are off", { v: title.trim() || tr("Break") })); onClose()
     } catch (e) { toast.error(errorMessage(e)) } finally { setBusy(false) }
   }
   async function remove() {
-    if (!target || !confirm(`Delete “${target.title}”? Routines and schedules go back to normal on those days.`)) return
+    if (!target || !confirm(tr("Delete “{target}”? Routines and schedules go back to normal on those days.", { target: target.title }))) return
     setBusy(true)
-    try { must(await supabase.rpc('delete_routine_break', { p_break: target.id })); refresh(); toast.success('Break removed — days are back on'); onClose() }
+    try { must(await supabase.rpc('delete_routine_break', { p_break: target.id })); refresh(); toast.success(tr("Break removed — days are back on")); onClose() }
     catch (e) { toast.error(errorMessage(e)) } finally { setBusy(false) }
   }
   const check = (on: boolean) => <span className={clsx('flex h-6 w-6 shrink-0 items-center justify-center rounded-md ring-1 transition', on ? 'bg-accent text-accent-fg ring-accent' : 'ring-line-strong')}>{on && <Check className="h-4 w-4" strokeWidth={3} />}</span>
   const editingExisting = !!initial
 
   return (
-    <Sheet open={open} onClose={onClose} title={editingExisting ? 'Edit break' : target ? `Add to ${target.title}` : 'Add a break'} footer={
+    <Sheet open={open} onClose={onClose} title={editingExisting ? tr("Edit break") : target ? tr("Add to {target}", { target: target.title }) : tr("Add a break")} footer={
       <div className="space-y-2">
-        <Button size="lg" className="w-full" onClick={save} loading={busy} disabled={!from || !to || to < from || nothing}>{target ? 'Save' : 'Turn these days off'}</Button>
-        {editingExisting && <Button size="lg" variant="ghost" className="w-full text-danger" onClick={remove} disabled={busy}>Delete break</Button>}
+        <Button size="lg" className="w-full" onClick={save} loading={busy} disabled={!from || !to || to < from || nothing}>{target ? tr("Save") : tr("Turn these days off")}</Button>
+        {editingExisting && <Button size="lg" variant="ghost" className="w-full text-danger" onClick={remove} disabled={busy}>{tr("Delete break")}</Button>}
       </div>}>
       {!editingExisting && upcoming.length > 0 && (
         <div className="mb-4" data-testid="break-target">
-          <span className="label">Add to</span>
+          <span className="label">{tr("Add to")}</span>
           <div className="no-scrollbar -mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
-            <Chip active={!target} onClick={() => load(null, who)}>New break</Chip>
+            <Chip active={!target} onClick={() => load(null, who)}>{tr("New break")}</Chip>
             {upcoming.map((b) => <Chip key={b.id} active={target?.id === b.id} onClick={() => load(b, who, picked)}><Palmtree className="h-4 w-4" />{b.title} · {breakDates(b)}</Chip>)}
           </div>
         </div>
       )}
-      {!editingExisting && !target && <p className="mb-4 px-1 text-sm text-muted">For school holidays, trips or sick days. Pick who’s off — their weekly times and routines skip these days, then carry on as usual.</p>}
-      <Field label="Name"><input className="input" value={title} maxLength={80} onChange={(e) => setTitle(e.target.value)} placeholder="Winter break" /></Field>
+      {!editingExisting && !target && <p className="mb-4 px-1 text-sm text-muted">{tr("For school holidays, trips or sick days. Pick who’s off — their weekly times and routines skip these days, then carry on as usual.")}</p>}
+      <Field label={tr("Name")}><input className="input" value={title} maxLength={80} onChange={(e) => setTitle(e.target.value)} placeholder={tr("Winter break")} /></Field>
       <div className="mt-3 grid grid-cols-2 gap-2.5">
-        <Field label="First day off"><input type="date" className="input" value={from} onChange={(e) => { setFrom(e.target.value); if (!to || to < e.target.value) setTo(e.target.value) }} /></Field>
-        <Field label="Last day off"><input type="date" className="input" value={to} min={from} onChange={(e) => setTo(e.target.value)} /></Field>
+        <Field label={tr("First day off")}><input type="date" className="input" value={from} onChange={(e) => { setFrom(e.target.value); if (!to || to < e.target.value) setTo(e.target.value) }} /></Field>
+        <Field label={tr("Last day off")}><input type="date" className="input" value={to} min={from} onChange={(e) => setTo(e.target.value)} /></Field>
       </div>
       {clash && (
         <button type="button" onClick={() => load(clash, who, picked)} className="mt-3 flex w-full items-center gap-2.5 rounded-2xl bg-soft px-3.5 py-2.5 text-left text-sm" data-testid="break-clash">
-          <Palmtree className="h-4 w-4 shrink-0" /><span className="min-w-0 flex-1"><b>{clash.title}</b> is already on these days ({breakDates(clash)}).</span><span className="shrink-0 font-semibold text-accent">Add to it</span>
+          <Palmtree className="h-4 w-4 shrink-0" /><span className="min-w-0 flex-1"><b>{clash.title}</b> {tr("is already on these days (")}{breakDates(clash)}).</span><span className="shrink-0 font-semibold text-accent">{tr("Add to it")}</span>
         </button>
       )}
 
-      <span className="label mt-5 block">Who’s on break?</span>
+      <span className="label mt-5 block">{tr("Who’s on break?")}</span>
       <div className="flex flex-wrap gap-2" data-testid="break-people">
         {members.map((m) => (
-          <Chip key={m.id} color={m.color} active={who.includes(m.id)} onClick={() => pickPerson(m.id)}><Avatar member={m} size={20} />{m.id === me?.id ? 'Me' : m.display_name}</Chip>
+          <Chip key={m.id} color={m.color} active={who.includes(m.id)} onClick={() => pickPerson(m.id)}><Avatar member={m} size={20} />{m.id === me?.id ? tr("Me") : m.display_name}</Chip>
         ))}
       </div>
 
       {schedList.length > 0 && <>
-        <span className="mt-5 block px-1 text-sm font-medium text-muted">Weekly times that are off</span>
+        <span className="mt-5 block px-1 text-sm font-medium text-muted">{tr("Weekly times that are off")}</span>
         <List className="mt-2">
           {schedList.map((s) => {
             const on = scheds.includes(s.id), m = members.find((x) => x.id === s.member_id), ok = canManage(me, isAdmin, m)
@@ -152,10 +154,10 @@ export function BreakSheet({ open, onClose, initial, preselect, people }: {
       </>}
 
       <div className="mt-5 flex items-center justify-between px-1">
-        <span className="text-sm font-medium text-muted">Routines that are off</span>
-        {series.length > 0 && <button type="button" className="text-sm font-semibold" onClick={() => setPicked(all ? [] : series.map((s) => s.id))}>{all ? 'Clear all' : 'Select all'}</button>}
+        <span className="text-sm font-medium text-muted">{tr("Routines that are off")}</span>
+        {series.length > 0 && <button type="button" className="text-sm font-semibold" onClick={() => setPicked(all ? [] : series.map((s) => s.id))}>{all ? tr("Clear all") : tr("Select all")}</button>}
       </div>
-      {series.length === 0 ? <p className="mt-2 px-1 text-sm text-muted">No routines yet.</p> : (
+      {series.length === 0 ? <p className="mt-2 px-1 text-sm text-muted">{tr("No routines yet.")}</p> : (
         <List className="mt-2">
           {series.map((s) => {
             const on = picked.includes(s.id)
@@ -182,8 +184,8 @@ export function BreaksSection() {
   if (me?.kind !== 'adult') return null
   return (
     <>
-      <SectionTitle action={<button type="button" className="inline-flex items-center gap-1 text-sm font-semibold" onClick={() => setEditing('new')}><Plus className="h-4 w-4" />Add a break</button>}>Breaks</SectionTitle>
-      {list.length === 0 ? <p className="px-1 text-sm text-muted">No school or holiday breaks coming up. Add one to turn routine days off (like winter break).</p> : (
+      <SectionTitle action={<button type="button" className="inline-flex items-center gap-1 text-sm font-semibold" onClick={() => setEditing('new')}><Plus className="h-4 w-4" />{tr("Add a break")}</button>}>{tr("Breaks")}</SectionTitle>
+      {list.length === 0 ? <p className="px-1 text-sm text-muted">{tr("No school or holiday breaks coming up. Add one to turn routine days off (like winter break).")}</p> : (
         <List>
           {list.map((b) => (
             <ListRow key={b.id} icon={<Palmtree />} label={b.title} sub={`${breakDates(b)} · ${breakSummary(b, nameOf)}`} onClick={() => setEditing(b)} />

@@ -3,6 +3,7 @@
 // No AI involved: this is plain delivery.
 import webpush from "npm:web-push@3.6.7";
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { viNotify } from "../_shared/vi_notify.ts";
 
 type Row = {
   notification_id: number;
@@ -20,8 +21,10 @@ type Row = {
 
 // What the phone shows. Check-ins get "I'm done" / "Need help" buttons (Android and computers;
 // iPhone web apps don't show buttons, so a tap opens the one-tap screen instead).
-function payload(s: Row, id: number) {
-  const base = { title: s.title, body: s.body ?? "", url: s.url ?? "/", id, kind: s.kind };
+function payload(s: Row, id: number, vi = false) {
+  const base = vi
+    ? { title: viNotify(s.title), body: viNotify(s.body), url: s.url ?? "/", id, kind: s.kind }
+    : { title: s.title, body: s.body ?? "", url: s.url ?? "/", id, kind: s.kind };
   if (s.kind === "chat_message") {
     // one notification per chat: newer messages replace older ones
     return { ...base, tag: `chat-${s.url ?? ""}`, renotify: true };
@@ -31,7 +34,9 @@ function payload(s: Row, id: number) {
       ...base,
       tag: `${s.kind}-${id}`,
       token: s.action_token,
-      actions: [{ action: "done", title: "I'm done" }, { action: "help", title: "Need help" }],
+      actions: vi
+        ? [{ action: "done", title: "Xong rồi" }, { action: "help", title: "Cần giúp" }]
+        : [{ action: "done", title: "I'm done" }, { action: "help", title: "Need help" }],
     };
   }
   return { ...base, tag: `${s.kind}-${id}` };
@@ -85,6 +90,15 @@ Deno.serve(async (req) => {
     byNotification.set(r.notification_id, list);
   }
 
+  // people who chose Vietnamese get their notifications in Vietnamese
+  const vi = new Set<string>();
+  const ids = [...new Set(rows.map((r) => r.member_id))];
+  if (ids.length) {
+    const { data: langs, error: langError } = await supabase.from("household_members").select("id, language").in("id", ids).eq("language", "vi");
+    if (langError) console.warn("language lookup failed", langError.message);
+    for (const m of langs ?? []) vi.add(m.id as string);
+  }
+
   let sent = 0, failed = 0;
   for (const [id, subs] of byNotification) {
     let delivered = false;
@@ -92,7 +106,7 @@ Deno.serve(async (req) => {
       try {
         await webpush.sendNotification(
           { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
-          JSON.stringify(payload(s, id)),
+          JSON.stringify(payload(s, id, vi.has(s.member_id))),
           { TTL: 60 * 60, urgency: s.kind === "escalation" || s.kind === "task_checkin" || s.kind.startsWith("potty") ? "high" : "normal" },
         );
         delivered = true;

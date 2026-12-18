@@ -1661,6 +1661,28 @@ begin
   delete from public.lunar_anniversaries where id = a;
 end $$;
 
+-- language: each person picks theirs; admins can set it for others; only en/vi
+do $$
+declare h uuid := pg_temp.g('h'); mom uuid := pg_temp.g('mom'); dad uuid := pg_temp.g('dad'); n int;
+begin
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a2');
+  update public.household_members set language = 'vi' where id = dad;
+  perform pg_temp.ok((select language from public.household_members where id = dad) = 'vi', 'LG1 I can switch my own language');
+  update public.household_members set language = 'vi' where id = mom;
+  get diagnostics n = row_count;
+  perform pg_temp.ok(n = 0, 'LG1 a grown-up cannot change an admin''s language');
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
+  update public.household_members set language = 'vi' where id = mom;
+  perform pg_temp.ok((select language from public.household_members where id = mom) = 'vi', 'LG1 admin sets a language');
+  begin
+    update public.household_members set language = 'fr' where id = mom;
+    perform pg_temp.ok(false, 'LG1 only en/vi');
+  exception when check_violation then raise notice 'ok - LG1 only en and vi are allowed';
+  end;
+  perform pg_temp.as_admin();
+  update public.household_members set language = 'en' where id in (mom, dad);
+end $$;
+
 -- overdue + briefings run without AI and without errors
 do $$
 declare h uuid := pg_temp.g('h'); t uuid; b record;

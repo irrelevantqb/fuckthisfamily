@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
-import { addDays, format } from 'date-fns'
+import { addDays } from 'date-fns'
+import { format } from '../lib/dates'
 import { AlertTriangle, ChevronRight, UserRoundSearch } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router'
@@ -8,6 +9,7 @@ import { supabase } from '../lib/supabase'
 import { must } from '../lib/errors'
 import { inTz, nowIn } from '../lib/time'
 import { SectionTitle } from './ui'
+import { tr } from '../lib/i18n'
 
 export type Attention = {
   task_id: string; series_id: string; title: string; due_at: string; ends_at: string; problem: 'uncovered' | 'clash'
@@ -43,25 +45,25 @@ export function RoutineAttentionCard() {
   const shown = all ? rows : rows.slice(0, 3)
   const when = (iso: string) => {
     const d = inTz(iso, tz), today = nowIn(tz)
-    const day = format(d, 'yyyy-MM-dd') === format(today, 'yyyy-MM-dd') ? 'Today' : format(d, 'yyyy-MM-dd') === format(addDays(today, 1), 'yyyy-MM-dd') ? 'Tomorrow' : format(d, 'EEE')
+    const day = format(d, 'yyyy-MM-dd') === format(today, 'yyyy-MM-dd') ? tr("Today") : format(d, 'yyyy-MM-dd') === format(addDays(today, 1), 'yyyy-MM-dd') ? tr("Tomorrow") : format(d, 'EEE')
     return `${day} ${format(d, 'h:mm a')}`
   }
   return (
     <div data-testid="attention">
-      <SectionTitle action={rows.length > 3 && <button className="font-semibold" onClick={() => setAll(!all)}>{all ? 'Less' : `All ${rows.length}`}</button>}>This week’s routines</SectionTitle>
+      <SectionTitle action={rows.length > 3 && <button className="font-semibold" onClick={() => setAll(!all)}>{all ? tr("Less") : tr("All {rows}", { rows: rows.length })}</button>}>{tr("This week’s routines")}</SectionTitle>
       <div className="glass divide-y divide-line overflow-hidden rounded-[24px]">
         {shown.map((g) => {
           const r = g[0], clash = r.problem === 'clash'
           const who = clash ? (r.member_id === me?.id ? 'your' : `${memberById(r.member_id)?.display_name ?? 'their'}’s`) : ''
           const sub = clash
-            ? `overlaps ${who} ${r.clash_title} (${format(inTz(r.clash_starts!, tz), 'h:mm')}–${format(inTz(r.clash_ends!, tz), 'h:mm a')})`
-            : r.waiting_for ? `waiting for ${memberById(r.waiting_for)?.display_name ?? 'an answer'}` : 'no one yet'
+            ? tr("overlaps {who} {clash_title} ({tz}–{tz2})", { who: who, clash_title: r.clash_title, tz: format(inTz(r.clash_starts!, tz), 'h:mm'), tz2: format(inTz(r.clash_ends!, tz), 'h:mm a') })
+            : r.waiting_for ? tr("waiting for {waiting_for}", { waiting_for: memberById(r.waiting_for)?.display_name ?? tr("an answer") }) : tr("no one yet")
           return (
             <Link key={r.task_id + r.problem} to={`/routines/${r.series_id}`} className="flex items-center gap-3 p-3.5 pr-3 active:bg-soft">
               <span className={clashColor(clash)}>{clash ? <AlertTriangle className="h-5 w-5" /> : <UserRoundSearch className="h-5 w-5" />}</span>
               <span className="min-w-0 flex-1">
                 <span className="block truncate font-medium">{r.title}</span>
-                <span className="block text-[13px] leading-snug text-muted">{when(r.due_at)}{g.length > 1 ? ` + ${g.length - 1} more day${g.length > 2 ? 's' : ''}` : ''} · {sub}</span>
+                <span className="block text-[13px] leading-snug text-muted">{when(r.due_at)}{g.length > 1 ? tr(" + {v} more day{v2}", { v: g.length - 1, v2: g.length > 2 ? 's' : '' }) : ''} · {sub}</span>
               </span>
               <ChevronRight className="h-4 w-4 shrink-0 text-muted" />
             </Link>

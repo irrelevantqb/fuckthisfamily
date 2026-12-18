@@ -1,6 +1,7 @@
 import clsx from 'clsx'
 import { useQueryClient } from '@tanstack/react-query'
-import { format, isSameDay, isToday, isYesterday } from 'date-fns'
+import { isSameDay, isToday, isYesterday } from 'date-fns'
+import { format } from '../lib/dates'
 import { ArrowUp, BarChart3, ChevronLeft, ImagePlus, Loader2, MessageCirclePlus, MessagesSquare, Reply, Users, X } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
@@ -14,6 +15,7 @@ import { AskCard, DoneCard, MessageMenu, PollCard, PollSheet, ReactionChips, Rep
 import { usePhotoUrl, uploadChatPhoto } from '../lib/photos'
 import { fmtTime, inTz } from '../lib/time'
 import type { ChatMessage, ChatOverview } from '../lib/types'
+import { tr } from '../lib/i18n'
 
 /** Total unread messages across my chats (for badges). */
 export function useChatUnread() {
@@ -57,20 +59,20 @@ export function FamilyStack({ size = 48 }: { size?: number }) {
 export function shortTime(iso: string, tz: string) {
   const d = inTz(iso, tz)
   if (isToday(d)) return format(d, 'h:mm a')
-  if (isYesterday(d)) return 'Yesterday'
+  if (isYesterday(d)) return tr("Yesterday")
   return format(d, 'MMM d')
 }
 
 /** One chat in a list: photo, name, last message, time and unread count (or a red dot). */
 export function ChatRow({ c, dot }: { c: ChatOverview; dot?: boolean }) {
   const { tz, me, memberById, household } = useHH()
-  const name = c.kind === 'family' ? household.name || 'Family' : memberById(c.other_member_id)?.display_name ?? 'Chat'
+  const name = c.kind === 'family' ? household.name || tr("Family") : memberById(c.other_member_id)?.display_name ?? tr("Chat")
   let preview: string
-  if (!c.last_message_at) preview = c.kind === 'family' ? 'Say hi to everyone' : 'No messages yet'
+  if (!c.last_message_at) preview = c.kind === 'family' ? tr("Say hi to everyone") : tr("No messages yet")
   else {
-    const who = c.last_author_member_id === me?.id ? 'You' : c.kind === 'family' ? memberById(c.last_author_member_id)?.display_name.split(' ')[0] : null
-    const text = c.last_kind === 'done' ? `✅ finished ${c.last_body}` : c.last_kind === 'ask' ? `asked: ${c.last_body}`
-      : c.last_kind === 'help' ? `needs help: ${c.last_body}` : c.last_kind === 'poll' ? `📊 ${c.last_body}` : c.last_kind === 'focus' ? `🎧 ${c.last_body}`
+    const who = c.last_author_member_id === me?.id ? tr("You") : c.kind === 'family' ? memberById(c.last_author_member_id)?.display_name.split(' ')[0] : null
+    const text = c.last_kind === 'done' ? tr("✅ finished {last_body}", { last_body: c.last_body }) : c.last_kind === 'ask' ? tr("asked: {last_body}", { last_body: c.last_body })
+      : c.last_kind === 'help' ? tr("needs help: {last_body}", { last_body: c.last_body }) : c.last_kind === 'poll' ? `📊 ${c.last_body}` : c.last_kind === 'focus' ? `🎧 ${c.last_body}`
       : c.last_body || (c.last_has_photo ? '📷 Photo' : '')
     preview = who ? `${who} ${c.last_kind && c.last_kind !== 'text' && c.last_kind !== 'poll' ? '' : ': '}${text}`.replace(' : ', ': ') : text
   }
@@ -79,7 +81,7 @@ export function ChatRow({ c, dot }: { c: ChatOverview; dot?: boolean }) {
     <Link to={`/chat/${c.thread_id}`} className={clsx('flex items-center gap-3 px-4 py-3 active:bg-soft', dot ? 'min-h-16' : 'min-h-[72px]')}>
       <span className="relative block shrink-0">
         {c.kind === 'family' ? <FamilyStack size={size} /> : <Avatar member={memberById(c.other_member_id)} size={size} />}
-        {dot && c.unread > 0 && <span aria-label="Unread" className="absolute -right-0.5 -top-0.5 h-3.5 w-3.5 rounded-full bg-danger ring-2 ring-surface" />}
+        {dot && c.unread > 0 && <span aria-label={tr("Unread")} className="absolute -right-0.5 -top-0.5 h-3.5 w-3.5 rounded-full bg-danger ring-2 ring-surface" />}
       </span>
       <span className="min-w-0 flex-1">
         <span className="flex items-baseline justify-between gap-2">
@@ -105,9 +107,9 @@ export default function ChatListPage() {
 
   return (
     <div>
-      <PageHeader title="Chat" back="/" action={others.length > 0 && <IconButton label="New message" onClick={() => setPicking(true)}><MessageCirclePlus /></IconButton>} />
+      <PageHeader title={tr("Chat")} back="/" action={others.length > 0 && <IconButton label={tr("New message")} onClick={() => setPicking(true)}><MessageCirclePlus /></IconButton>} />
       {chats.isLoading ? <Spinner /> : (chats.data ?? []).length === 0 ? (
-        <div className="card"><Empty icon={<MessagesSquare />} title="No chats yet">Family members with their own login can chat here.</Empty></div>
+        <div className="card"><Empty icon={<MessagesSquare />} title={tr("No chats yet")}>{tr("Family members with their own login can chat here.")}</Empty></div>
       ) : (
         <List>
           {(chats.data ?? []).map((c) => (
@@ -115,9 +117,9 @@ export default function ChatListPage() {
           ))}
         </List>
       )}
-      {others.length === 0 && <p className="mt-4 px-1 text-sm text-muted">Invite family members (Settings → Family) to chat 1-on-1. Kids need their own login to chat.</p>}
+      {others.length === 0 && <p className="mt-4 px-1 text-sm text-muted">{tr("Invite family members (Settings → Family) to chat 1-on-1. Kids need their own login to chat.")}</p>}
 
-      <Sheet open={picking} onClose={() => setPicking(false)} title="New message">
+      <Sheet open={picking} onClose={() => setPicking(false)} title={tr("New message")}>
         <List>
           {others.map((m) => (
             <button key={m.id} onClick={() => { setPicking(false); openChat(m.id) }} className="flex min-h-14 w-full items-center gap-3 px-4 py-2.5 text-left active:bg-soft">
@@ -194,10 +196,10 @@ export function ChatThreadPage() {
   const focusQ = useFocus(hid, me?.id)
 
   if (chats.isLoading) return <Spinner />
-  if (!thread) return <div className="pt-3"><IconButton label="Back" onClick={() => nav('/chat')}><ChevronLeft /></IconButton><Empty title="Chat not found">You may not be in this chat.</Empty></div>
+  if (!thread) return <div className="pt-3"><IconButton label={tr("Back")} onClick={() => nav('/chat')}><ChevronLeft /></IconButton><Empty title={tr("Chat not found")}>{tr("You may not be in this chat.")}</Empty></div>
 
   const other = memberById(thread.other_member_id)
-  const title = thread.kind === 'family' ? household.name || 'Family' : other?.display_name ?? 'Chat'
+  const title = thread.kind === 'family' ? household.name || tr("Family") : other?.display_name ?? tr("Chat")
   const refresh = (...keys: string[]) => keys.forEach((k) => qc.invalidateQueries({ queryKey: [k, threadId] }))
 
   function onType(v: string) {
@@ -292,21 +294,21 @@ export function ChatThreadPage() {
   return (
     <div className="pb-28" onClick={(e) => { if (menuFor && !(e.target as HTMLElement).closest('[data-msg]')) setMenuFor(null) }}>
       <div className="safe-top sticky top-0 z-30 -mx-5 flex items-center gap-3 bg-canvas/80 px-5 pb-3 pt-3 backdrop-blur-xl">
-        <IconButton label="Back" onClick={() => nav('/chat')}><ChevronLeft /></IconButton>
+        <IconButton label={tr("Back")} onClick={() => nav('/chat')}><ChevronLeft /></IconButton>
         {thread.kind === 'family' ? <FamilyStack size={40} /> : <Avatar member={other} size={40} />}
         <div className="min-w-0">
           <div className="truncate text-[17px] font-semibold">{title}</div>
           <div className="truncate text-xs text-muted">
-            {typingNow.length ? <span className="font-medium text-ink">{names(typingNow)} {typingNow.length > 1 ? 'are' : 'is'} typing…</span>
-              : thread.kind === 'family' ? 'Everyone in the family'
-              : otherFocus ? <span className="font-medium text-accent">Focusing{otherFocus.planned_end && !otherFocus.paused_at ? ` until ${fmtTime(otherFocus.planned_end, tz)}` : ''}</span>
-              : 'Just the two of you'}
+            {typingNow.length ? <span className="font-medium text-ink">{names(typingNow)} {typingNow.length > 1 ? 'are' : 'is'} {tr("typing…")}</span>
+              : thread.kind === 'family' ? tr("Everyone in the family")
+              : otherFocus ? <span className="font-medium text-accent">{tr("Focusing")}{otherFocus.planned_end && !otherFocus.paused_at ? tr(" until {tz}", { tz: fmtTime(otherFocus.planned_end, tz) }) : ''}</span>
+              : tr("Just the two of you")}
           </div>
         </div>
       </div>
 
       {msgsQ.isLoading ? <Spinner /> : msgs.length === 0 ? (
-        <Empty icon={<MessagesSquare />} title="No messages yet">{thread.kind === 'family' ? 'Everyone with a login will see what you write here. Asks and finished tasks show up here too.' : `Only you and ${other?.display_name ?? 'them'} can see this.`}</Empty>
+        <Empty icon={<MessagesSquare />} title={tr("No messages yet")}>{thread.kind === 'family' ? tr("Everyone with a login will see what you write here. Asks and finished tasks show up here too.") : tr("Only you and {other} can see this.", { other: other?.display_name ?? 'them' })}</Empty>
       ) : (
         <div className="space-y-1 pt-2">
           {msgs.map((m, i) => {
@@ -344,20 +346,20 @@ export function ChatThreadPage() {
                 <div className={clsx('flex gap-2', showAuthor ? 'items-start' : 'items-end', mine ? 'justify-end' : 'justify-start', groupStart && 'mt-2', mr.length && 'mb-2')}>
                   {!mine && (groupStart ? <span className={clsx(showAuthor && 'mt-5')}><Avatar member={author} size={28} /></span> : <span className="w-7 shrink-0" />)}
                   <div data-msg className={clsx(m.kind === 'poll' ? 'w-[82%]' : 'max-w-[78%]', mine && 'flex flex-col items-end')} {...touch(m)}>
-                    {showAuthor && <p className="mb-0.5 ml-3 text-xs text-muted">{author?.display_name ?? 'Someone'}</p>}
+                    {showAuthor && <p className="mb-0.5 ml-3 text-xs text-muted">{author?.display_name ?? tr("Someone")}</p>}
                     {m.reply_to_id && !m.deleted_at && <ReplyQuote msg={byId.get(m.reply_to_id)} mine={mine} onJump={() => jumpTo(m.reply_to_id!)} />}
                     {m.kind === 'poll' && !m.deleted_at ? (
                       <div className={clsx('w-full', flashId === m.id && 'flash')} onDoubleClick={() => setMenuFor(m.id)}>
                         <PollCard m={m} votes={votes.filter((v) => v.message_id === m.id)} onVote={(o) => vote(m, o)} />
-                        <button type="button" className="mt-1 px-2 text-xs text-muted" onClick={() => setMenuFor(menuFor === m.id ? null : m.id)}>React or reply</button>
+                        <button type="button" className="mt-1 px-2 text-xs text-muted" onClick={() => setMenuFor(menuFor === m.id ? null : m.id)}>{tr("React or reply")}</button>
                       </div>
                     ) : (
-                      <button type="button" onClick={() => tap(m)} aria-label={m.deleted_at ? 'Message deleted' : undefined}
+                      <button type="button" onClick={() => tap(m)} aria-label={m.deleted_at ? tr("Message deleted") : undefined}
                         className={clsx('block select-none text-left leading-snug transition active:scale-[.97]', flashId === m.id && 'flash',
                           big ? 'px-1 text-[44px] leading-tight' : 'text-[15px]',
                           !big && (m.photo_path ? 'overflow-hidden rounded-[20px]' : 'rounded-[20px] px-3.5 py-2'),
                           !big && (m.deleted_at ? 'italic text-muted ring-1 ring-line' : mine ? (m.photo_path ? '' : 'bg-accent text-accent-fg') : (m.photo_path ? '' : 'glass')))}>
-                        {m.deleted_at ? 'Message deleted' : m.photo_path ? <ChatPhoto path={m.photo_path} /> : <span className="whitespace-pre-wrap break-words">{m.body}</span>}
+                        {m.deleted_at ? tr("Message deleted") : m.photo_path ? <ChatPhoto path={m.photo_path} /> : <span className="whitespace-pre-wrap break-words">{m.body}</span>}
                       </button>
                     )}
                     <ReactionChips list={mr} meId={me?.id} mine={mine} onToggle={(e) => react(m, e)} />
@@ -367,7 +369,7 @@ export function ChatThreadPage() {
                         canDelete={mine && !m.deleted_at} time={format(inTz(m.created_at, tz), 'h:mm a')} />
                     )}
                     {myLast?.id === m.id && seenBy.length > 0 && (
-                      <p className="mt-1 px-1 text-[11px] text-muted">{thread.kind === 'direct' ? 'Seen' : `Seen by ${names(seenBy)}`}</p>
+                      <p className="mt-1 px-1 text-[11px] text-muted">{thread.kind === 'direct' ? tr("Seen") : tr("Seen by {seenBy}", { seenBy: names(seenBy) })}</p>
                     )}
                   </div>
                 </div>
@@ -377,7 +379,7 @@ export function ChatThreadPage() {
           {typingNow.length > 0 && (
             <div className="flex items-end gap-2 pt-1" aria-live="polite">
               <Avatar member={typingNow[0]} size={28} />
-              <span className="glass flex h-9 items-center gap-1 rounded-[20px] px-3.5" aria-label={`${names(typingNow)} typing`}>
+              <span className="glass flex h-9 items-center gap-1 rounded-[20px] px-3.5" aria-label={tr("{typingNow} typing", { typingNow: names(typingNow) })}>
                 {[0, 1, 2].map((d) => <span key={d} className="typing-dot h-1.5 w-1.5 rounded-full bg-muted" style={{ animationDelay: `${d * 0.15}s` }} />)}
               </span>
             </div>
@@ -393,20 +395,20 @@ export function ChatThreadPage() {
         {replyTo && (
           <div className="pop-in mx-auto mb-2 flex max-w-md items-center gap-2 rounded-2xl bg-soft px-3 py-2 text-sm">
             <Reply className="h-4 w-4 shrink-0 text-muted" />
-            <span className="min-w-0 flex-1 truncate"><span className="font-semibold">Replying to {replyTo.author_member_id === me?.id ? 'yourself' : memberById(replyTo.author_member_id)?.display_name.split(' ')[0]}</span>
+            <span className="min-w-0 flex-1 truncate"><span className="font-semibold">{tr("Replying to")} {replyTo.author_member_id === me?.id ? 'yourself' : memberById(replyTo.author_member_id)?.display_name.split(' ')[0]}</span>
               <span className="text-muted"> · {replyTo.photo_path ? '📷 Photo' : replyTo.kind === 'poll' ? `📊 ${replyTo.body}` : replyTo.body}</span></span>
-            <button type="button" aria-label="Cancel reply" onClick={() => setReplyTo(null)} className="flex h-7 w-7 items-center justify-center rounded-full"><X className="h-4 w-4" /></button>
+            <button type="button" aria-label={tr("Cancel reply")} onClick={() => setReplyTo(null)} className="flex h-7 w-7 items-center justify-center rounded-full"><X className="h-4 w-4" /></button>
           </div>
         )}
         <form className="mx-auto flex max-w-md items-end gap-2" onSubmit={(e) => { e.preventDefault(); send() }}>
-          <button type="button" aria-label="Send a photo" disabled={sending} onClick={() => fileRef.current?.click()}
+          <button type="button" aria-label={tr("Send a photo")} disabled={sending} onClick={() => fileRef.current?.click()}
             className="glass flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-ink transition active:scale-90"><ImagePlus className="h-5 w-5" /></button>
-          <button type="button" aria-label="New poll" disabled={sending} onClick={() => setPolling(true)}
+          <button type="button" aria-label={tr("New poll")} disabled={sending} onClick={() => setPolling(true)}
             className="glass flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-ink transition active:scale-90"><BarChart3 className="h-5 w-5" /></button>
-          <textarea ref={inputRef} rows={1} value={text} onChange={(e) => onType(e.target.value)} placeholder="Message" maxLength={4000} aria-label="Message"
+          <textarea ref={inputRef} rows={1} value={text} onChange={(e) => onType(e.target.value)} placeholder={tr("Message")} maxLength={4000} aria-label={tr("Message")}
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !('ontouchstart' in window)) { e.preventDefault(); send() } }}
             className="input max-h-32 min-h-11 flex-1 resize-none !rounded-[22px] !py-2.5" style={{ fieldSizing: 'content' } as React.CSSProperties} />
-          <button type="submit" aria-label="Send" disabled={sending || !text.trim()}
+          <button type="submit" aria-label={tr("Send")} disabled={sending || !text.trim()}
             className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-accent text-accent-fg transition active:scale-90 disabled:opacity-30">
             {sending ? <Loader2 className="h-5 w-5 animate-spin" /> : <ArrowUp className="h-5 w-5" strokeWidth={2.5} />}
           </button>
@@ -419,23 +421,23 @@ export function ChatThreadPage() {
 
 function dayLabel(iso: string, tz: string) {
   const d = inTz(iso, tz)
-  if (isToday(d)) return 'Today'
-  if (isYesterday(d)) return 'Yesterday'
+  if (isToday(d)) return tr("Today")
+  if (isYesterday(d)) return tr("Yesterday")
   return format(d, 'EEEE, MMM d')
 }
 
 function ChatPhoto({ path }: { path: string }) {
   const url = usePhotoUrl('chat-photos', path)
   if (!url) return <span className="flex h-48 w-56 items-center justify-center bg-soft"><Loader2 className="h-5 w-5 animate-spin text-muted" /></span>
-  return <img src={url} alt="Photo" className="block max-h-80 w-auto max-w-full object-cover" />
+  return <img src={url} alt={tr("Photo")} className="block max-h-80 w-auto max-w-full object-cover" />
 }
 
 function PhotoViewer({ path, onClose }: { path: string; onClose: () => void }) {
   const url = usePhotoUrl('chat-photos', path)
   return (
-    <div className="fade-in fixed inset-0 z-[60] flex items-center justify-center bg-black/90" role="dialog" aria-label="Photo" onClick={onClose}>
-      {url && <img src={url} alt="Photo" className="max-h-full max-w-full object-contain" />}
-      <button className="safe-top absolute right-4 top-4 rounded-full bg-white/15 px-4 py-2 text-sm font-semibold text-white">Close</button>
+    <div className="fade-in fixed inset-0 z-[60] flex items-center justify-center bg-black/90" role="dialog" aria-label={tr("Photo")} onClick={onClose}>
+      {url && <img src={url} alt={tr("Photo")} className="max-h-full max-w-full object-contain" />}
+      <button className="safe-top absolute right-4 top-4 rounded-full bg-white/15 px-4 py-2 text-sm font-semibold text-white">{tr("Close")}</button>
     </div>
   )
 }

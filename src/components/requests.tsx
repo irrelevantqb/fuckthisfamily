@@ -14,6 +14,7 @@ import { KIND_META } from './tasks'
 import { daysLabel, routineLabel, SERIES_KEYS } from './routines'
 import { Avatar, Button } from './ui'
 import { CheckInCard, useMyCheckins } from './checkin'
+import { tr } from '../lib/i18n'
 
 /** Something someone asked me to do that is waiting for my yes or no. */
 export type Ask =
@@ -54,18 +55,18 @@ export function useMyAsks(): Ask[] {
 }
 
 function askVerb(a: Ask) {
-  if (a.type === 'routine') return a.req.days ? `asked you to take ${daysLabel(a.req.days)}` : a.req.kind === 'handover' ? 'wants you to take this over' : 'asked you to be responsible'
-  return a.req.kind === 'cover' ? 'needs you to cover this' : a.req.kind === 'transfer' ? 'wants you to take this over' : 'is asking you'
+  if (a.type === 'routine') return a.req.days ? tr("asked you to take {days}", { days: daysLabel(a.req.days) }) : a.req.kind === 'handover' ? tr("wants you to take this over") : tr("asked you to be responsible")
+  return a.req.kind === 'cover' ? tr("needs you to cover this") : a.req.kind === 'transfer' ? tr("wants you to take this over") : tr("is asking you")
 }
 
 /** How pressing it is: how soon it starts, and a tone for the pill. */
 function urgency(at: string | null, now: Date, tz: string): { label: string; hot: boolean } {
-  if (!at) return { label: 'Needs your answer', hot: false }
+  if (!at) return { label: tr("Needs your answer"), hot: false }
   const mins = (+new Date(at) - +now) / 60000
-  if (mins < 0) return { label: `Started ${relative(at, now)}`, hot: true }
-  if (mins <= 180) return { label: `Starts ${relative(at, now)}`, hot: true }
-  if (mins > 20 * 60) return { label: `Starts ${fmtWhen(at, tz)}`, hot: false }
-  return { label: `Starts ${relative(at, now)}`, hot: false }
+  if (mins < 0) return { label: tr("Started {now}", { now: relative(at, now) }), hot: true }
+  if (mins <= 180) return { label: tr("Starts {now}", { now: relative(at, now) }), hot: true }
+  if (mins > 20 * 60) return { label: tr("Starts {tz}", { tz: fmtWhen(at, tz) }), hot: false }
+  return { label: tr("Starts {now}", { now: relative(at, now) }), hot: false }
 }
 
 /**
@@ -96,8 +97,8 @@ export function AskCard({ ask, onAnswered, onDetails, footer }: { ask: Ask; onAn
       must(await supabase.rpc(fn, { p_request: ask.req.id, p_action: action, p_message: action === 'decline' ? msg.trim() || null : null }))
       SERIES_KEYS.forEach((k) => qc.invalidateQueries({ queryKey: [k] }))
       toast.success(action === 'accept'
-        ? ask.type === 'routine' ? (ask.req.days ? `Accepted — ${daysLabel(ask.req.days)} are yours` : 'Accepted — every day is yours') : 'Accepted — everyone can see you’ve got it'
-        : `Declined — ${from?.display_name ?? 'they'} has been told`)
+        ? ask.type === 'routine' ? (ask.req.days ? tr("Accepted — {days} are yours", { days: daysLabel(ask.req.days) }) : tr("Accepted — every day is yours")) : tr("Accepted — everyone can see you’ve got it")
+        : tr("Declined — {from} has been told", { from: from?.display_name ?? 'they' }))
       onAnswered?.(action === 'accept')
     } catch (e) { toast.error(errorMessage(e)) } finally { setBusy(null) }
   }
@@ -118,39 +119,39 @@ export function AskCard({ ask, onAnswered, onDetails, footer }: { ask: Ask; onAn
           <span className="flex h-20 w-20 items-center justify-center rounded-full bg-accent text-accent-fg"><Icon className="h-9 w-9" /></span>
           {from && <span className="absolute -bottom-1 -right-1 rounded-full ring-4 ring-surface-solid"><Avatar member={from} size={34} /></span>}
         </div>
-        <p className="mt-5 text-[15px] text-muted"><span className="font-semibold text-ink">{from?.display_name ?? 'Someone'}</span> {askVerb(ask)}</p>
+        <p className="mt-5 text-[15px] text-muted"><span className="font-semibold text-ink">{from?.display_name ?? tr("Someone")}</span> {askVerb(ask)}</p>
         <h2 className="mt-1 font-display text-[30px] font-normal leading-tight">{title}</h2>
         {ask.req.message && <p className="mt-3 max-w-xs rounded-[20px] bg-soft px-4 py-2.5 text-[15px]">“{ask.req.message}”</p>}
       </div>
 
       <div className="mt-5 space-y-2.5 text-[15px]">
         {ask.type === 'task' ? (
-          <Row icon={<Clock />}>{fmtWhen(ask.task.due_at, tz)} · {durationLabel(ask.task.duration_min)}{ask.req.kind === 'cover' && <span className="text-muted"> · just this once</span>}</Row>
+          <Row icon={<Clock />}>{fmtWhen(ask.task.due_at, tz)} · {durationLabel(ask.task.duration_min)}{ask.req.kind === 'cover' && <span className="text-muted"> {tr("· just this once")}</span>}</Row>
         ) : (
           <Row icon={<Repeat />}>{routineLabel(ask.series)} · {durationLabel(ask.series.duration_min)}
-            {ask.at && <span className="block text-sm text-muted">{ask.req.days ? 'Starting' : 'First one'} {fmtWhen(ask.at, tz)}</span>}</Row>
+            {ask.at && <span className="block text-sm text-muted">{ask.req.days ? tr("Starting") : tr("First one")} {fmtWhen(ask.at, tz)}</span>}</Row>
         )}
         {src.location && <Row icon={<MapPin />}>{src.location}</Row>}
-        {(related || pet) && <Row icon={<UserRound />}>For {related?.display_name ?? pet?.name}</Row>}
+        {(related || pet) && <Row icon={<UserRound />}>{tr("For")} {related?.display_name ?? pet?.name}</Row>}
       </div>
-      {ask.type === 'routine' && <p className="mt-3 text-center text-sm text-muted">{ask.req.days ? `Accept once and ${daysLabel(ask.req.days)} are yours every week.` : 'Accept once and every day is yours.'} You can ask for help on any day.</p>}
+      {ask.type === 'routine' && <p className="mt-3 text-center text-sm text-muted">{ask.req.days ? tr("Accept once and {days} are yours every week.", { days: daysLabel(ask.req.days) }) : tr("Accept once and every day is yours.")} {tr("You can ask for help on any day.")}</p>}
 
       <div className="mt-6">
         {declining ? (
           <div className="fade-in">
-            <textarea className="input min-h-20" autoFocus placeholder="Optional: why not? e.g. Stuck at work" value={msg} onChange={(e) => setMsg(e.target.value)} />
+            <textarea className="input min-h-20" autoFocus placeholder={tr("Optional: why not? e.g. Stuck at work")} value={msg} onChange={(e) => setMsg(e.target.value)} />
             <div className="mt-2.5 grid grid-cols-2 gap-2.5">
-              <Button size="lg" variant="secondary" onClick={() => setDeclining(false)}>Back</Button>
-              <Button size="lg" variant="danger" loading={busy === 'decline'} onClick={() => answer('decline')}>Decline</Button>
+              <Button size="lg" variant="secondary" onClick={() => setDeclining(false)}>{tr("Back")}</Button>
+              <Button size="lg" variant="danger" loading={busy === 'decline'} onClick={() => answer('decline')}>{tr("Decline")}</Button>
             </div>
           </div>
         ) : (
           <div className="grid grid-cols-2 gap-2.5">
-            <Button size="lg" variant="secondary" onClick={() => setDeclining(true)} disabled={!!busy}><X className="h-4 w-4" />Decline</Button>
-            <Button size="lg" loading={busy === 'accept'} onClick={() => answer('accept')}>Accept</Button>
+            <Button size="lg" variant="secondary" onClick={() => setDeclining(true)} disabled={!!busy}><X className="h-4 w-4" />{tr("Decline")}</Button>
+            <Button size="lg" loading={busy === 'accept'} onClick={() => answer('accept')}>{tr("Accept")}</Button>
           </div>
         )}
-        {onDetails && !declining && <button onClick={onDetails} className="mt-3 w-full py-2 text-sm font-medium text-muted">{ask.type === 'task' ? 'See details, ask a question or suggest a time' : 'See details'}</button>}
+        {onDetails && !declining && <button onClick={onDetails} className="mt-3 w-full py-2 text-sm font-medium text-muted">{ask.type === 'task' ? tr("See details, ask a question or suggest a time") : tr("See details")}</button>}
         {footer}
       </div>
     </div>
@@ -192,12 +193,12 @@ export function AskPopup() {
   const ask = item.ask
   const link = ask ? (ask.type === 'task' ? `/tasks/${ask.task.id}?details=1` : `/routines/${ask.series.id}?details=1`) : ''
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center" role="dialog" aria-modal="true" aria-label={ask ? 'Request waiting for you' : 'Did you finish?'}>
+    <div className="fixed inset-0 z-50 flex items-end justify-center" role="dialog" aria-modal="true" aria-label={ask ? tr("Request waiting for you") : tr("Did you finish?")}>
       <div className="fade-in absolute inset-0 bg-black/45 backdrop-blur-[4px]" />
       <div className="sheet-in relative max-h-[94dvh] w-full max-w-md overflow-y-auto rounded-t-[32px] bg-surface-solid px-6 pb-6 pt-4 ring-1 ring-line">
         <div className="mb-3 flex items-center justify-between text-sm">
-          <span className="font-medium text-muted">{queue.length > 1 ? `1 of ${queue.length} waiting for you` : 'Waiting for you'}</span>
-          <button onClick={snooze} className="rounded-full px-3 py-1.5 font-medium text-muted hover:bg-soft">Later</button>
+          <span className="font-medium text-muted">{queue.length > 1 ? tr("1 of {queue} waiting for you", { queue: queue.length }) : tr("Waiting for you")}</span>
+          <button onClick={snooze} className="rounded-full px-3 py-1.5 font-medium text-muted hover:bg-soft">{tr("Later")}</button>
         </div>
         {ask ? <AskCard key={ask.id} ask={ask} onDetails={() => { snooze(); nav(link) }} />
           : <CheckInCard key={item.id} task={item.task!} onAnswered={(a) => { if (a !== 'done') snooze() }} />}

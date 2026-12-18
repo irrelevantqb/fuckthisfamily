@@ -1,5 +1,6 @@
 import clsx from 'clsx'
-import { addDays, addMonths, format, isSameDay, isSameMonth, startOfWeek } from 'date-fns'
+import { addDays, addMonths, isSameDay, isSameMonth, startOfWeek } from 'date-fns'
+import { format } from '../lib/dates'
 import { CalendarPlus, ChevronLeft, ChevronRight, ChevronsDownUp, ChevronsUpDown, Lock, Palmtree, Plus, Repeat } from 'lucide-react'
 import { Fragment, useMemo, useState } from 'react'
 import { Link } from 'react-router'
@@ -17,6 +18,7 @@ import { canManage } from './Schedule'
 import { repeatLabel, upcomingOccurrences } from '../lib/recurrence'
 import { minRange, weekLoads } from '../lib/schedule'
 import { inScope, involves, SCOPE_OPTIONS, useScope } from '../lib/scope'
+import { tr } from '../lib/i18n'
 
 type Item = { key: string; start: string; end?: string; title: string; memberId?: string | null; kind: 'event' | 'task' | 'schedule' | 'block' | 'busy'; event?: CalendarEvent; taskId?: string; state?: string; allDay?: boolean; status?: string; repeat?: string | null; upcoming?: boolean; routine?: boolean; blockId?: string }
 
@@ -129,11 +131,11 @@ export default function CalendarPage() {
   }, [items])
 
   const gridToggles = (
-    <div className="mb-2 flex justify-center gap-2" role="group" aria-label="What the calendar shows">
+    <div className="mb-2 flex justify-center gap-2" role="group" aria-label={tr("What the calendar shows")}>
       <button aria-pressed={showTasks} onClick={() => setShowTasks(!showTasks)}
-        className={clsx('rounded-full px-3 py-1 text-[13px] font-medium ring-1 ring-line', showTasks ? 'bg-accent text-accent-fg ring-accent' : 'text-muted')}>Tasks</button>
+        className={clsx('rounded-full px-3 py-1 text-[13px] font-medium ring-1 ring-line', showTasks ? 'bg-accent text-accent-fg ring-accent' : 'text-muted')}>{tr("Tasks")}</button>
       {scope === 'all' && <button aria-pressed={showRoutines} onClick={() => setShowRoutines(!showRoutines)}
-        className={clsx('rounded-full px-3 py-1 text-[13px] font-medium ring-1 ring-line', showRoutines ? 'bg-accent text-accent-fg ring-accent' : 'text-muted')}>Routines</button>}
+        className={clsx('rounded-full px-3 py-1 text-[13px] font-medium ring-1 ring-line', showRoutines ? 'bg-accent text-accent-fg ring-accent' : 'text-muted')}>{tr("Routines")}</button>}
     </div>
   )
 
@@ -141,14 +143,14 @@ export default function CalendarPage() {
 
   const lunarToggles = <>
     <button onClick={() => setShowLunar(!showLunar)} aria-pressed={showLunar} data-testid="lunar-toggle"
-      className={clsx('rounded-full px-2.5 py-1 text-sm font-medium', showLunar ? 'bg-soft text-ink' : 'text-muted hover:bg-soft')}>Âm lịch</button>
-    <button onClick={() => setShowTet(!showTet)} aria-pressed={showTet} data-testid="tet-toggle" aria-label="Show Tết and lunar holidays"
+      className={clsx('rounded-full px-2.5 py-1 text-sm font-medium', showLunar ? 'bg-soft text-ink' : 'text-muted hover:bg-soft')}>{tr("Âm lịch")}</button>
+    <button onClick={() => setShowTet(!showTet)} aria-pressed={showTet} data-testid="tet-toggle" aria-label={tr("Show Tết and lunar holidays")}
       className={clsx('rounded-full px-2.5 py-1 text-sm font-medium', showTet ? 'bg-red-500/10 text-red-600' : 'text-muted hover:bg-soft')}>🏮 Tết</button>
   </>
   return (
     <div>
-      <PageHeader title="Calendar" subtitle={format(day, 'MMMM yyyy')} action={<IconButton label="Add event" onClick={() => setSheet({ kind: 'event' })}><Plus /></IconButton>} />
-      <div className="mb-4"><Segmented value={tab} onChange={setTab} options={[{ value: 'agenda', label: 'Schedule' }, { value: 'availability', label: 'Availability' }]} /></div>
+      <PageHeader title={tr("Calendar")} subtitle={format(day, 'MMMM yyyy')} action={<IconButton label={tr("Add event")} onClick={() => setSheet({ kind: 'event' })}><Plus /></IconButton>} />
+      <div className="mb-4"><Segmented value={tab} onChange={setTab} options={[{ value: 'agenda', label: tr("Schedule") }, { value: 'availability', label: tr("Availability") }]} /></div>
 
       {tab === 'agenda' ? (
         <>
@@ -156,13 +158,13 @@ export default function CalendarPage() {
           {month ? (
             <div className="card mb-4 !px-2 !py-3" data-testid="month-view">
               <div className="mb-1 flex items-center justify-between px-1">
-                <button aria-label="Previous month" onClick={() => setDay(addMonths(addDays(day, 1 - day.getDate()), -1))} className="rounded-full p-2 hover:bg-soft"><ChevronLeft className="h-5 w-5" /></button>
+                <button aria-label={tr("Previous month")} onClick={() => setDay(addMonths(addDays(day, 1 - day.getDate()), -1))} className="rounded-full p-2 hover:bg-soft"><ChevronLeft className="h-5 w-5" /></button>
                 <span className="font-display text-[22px]">{format(day, 'MMMM')} <span className="text-muted">{format(day, 'yyyy')}</span></span>
-                <button aria-label="Next month" onClick={() => setDay(addMonths(addDays(day, 1 - day.getDate()), 1))} className="rounded-full p-2 hover:bg-soft"><ChevronRight className="h-5 w-5" /></button>
+                <button aria-label={tr("Next month")} onClick={() => setDay(addMonths(addDays(day, 1 - day.getDate()), 1))} className="rounded-full p-2 hover:bg-soft"><ChevronRight className="h-5 w-5" /></button>
               </div>
               <div className="mb-2 flex justify-center gap-1">
-                <button onClick={() => setDay(nowIn(tz))} className="rounded-full px-3 py-1 text-sm font-medium hover:bg-soft">Today</button>
-                <button onClick={() => setMonth(false)} className="inline-flex items-center gap-1 rounded-full px-3 py-1 text-sm font-medium text-accent hover:bg-soft" aria-label="Show one week"><ChevronsDownUp className="h-4 w-4" />Week</button>
+                <button onClick={() => setDay(nowIn(tz))} className="rounded-full px-3 py-1 text-sm font-medium hover:bg-soft">{tr("Today")}</button>
+                <button onClick={() => setMonth(false)} className="inline-flex items-center gap-1 rounded-full px-3 py-1 text-sm font-medium text-accent hover:bg-soft" aria-label={tr("Show one week")}><ChevronsDownUp className="h-4 w-4" />{tr("Week")}</button>
                 {lunarToggles}
               </div>
               {gridToggles}
@@ -187,7 +189,7 @@ export default function CalendarPage() {
                             style={{ background: `color-mix(in srgb, ${c} 18%, transparent)`, color: `color-mix(in srgb, ${c} 75%, var(--ink))` }}>{i.title}</span>
                         )
                       })}
-                      {list.length > 3 && <span className="px-1 text-[10px] text-muted">+{list.length - 3} more</span>}
+                      {list.length > 3 && <span className="px-1 text-[10px] text-muted">+{list.length - 3} {tr("more")}</span>}
                     </button>
                   )
                 })}
@@ -196,13 +198,13 @@ export default function CalendarPage() {
           ) : (
           <div className="card mb-4 p-3">
             <div className="mb-2 flex items-center justify-between">
-              <button aria-label="Previous week" onClick={() => setDay(addDays(day, -7))} className="rounded-full p-2 hover:bg-soft"><ChevronLeft className="h-5 w-5" /></button>
+              <button aria-label={tr("Previous week")} onClick={() => setDay(addDays(day, -7))} className="rounded-full p-2 hover:bg-soft"><ChevronLeft className="h-5 w-5" /></button>
               <div className="flex items-center gap-1">
-                <button onClick={() => setDay(nowIn(tz))} className="rounded-full px-3 py-1 text-sm font-medium hover:bg-soft">Today</button>
-                <button onClick={() => setMonth(true)} className="inline-flex items-center gap-1 rounded-full px-3 py-1 text-sm font-medium text-accent hover:bg-soft" aria-label="Show the whole month"><ChevronsUpDown className="h-4 w-4" />Month</button>
+                <button onClick={() => setDay(nowIn(tz))} className="rounded-full px-3 py-1 text-sm font-medium hover:bg-soft">{tr("Today")}</button>
+                <button onClick={() => setMonth(true)} className="inline-flex items-center gap-1 rounded-full px-3 py-1 text-sm font-medium text-accent hover:bg-soft" aria-label={tr("Show the whole month")}><ChevronsUpDown className="h-4 w-4" />{tr("Month")}</button>
                 {lunarToggles}
               </div>
-              <button aria-label="Next week" onClick={() => setDay(addDays(day, 7))} className="rounded-full p-2 hover:bg-soft"><ChevronRight className="h-5 w-5" /></button>
+              <button aria-label={tr("Next week")} onClick={() => setDay(addDays(day, 7))} className="rounded-full p-2 hover:bg-soft"><ChevronRight className="h-5 w-5" /></button>
             </div>
             {gridToggles}
               <div className="grid grid-cols-7 gap-1">
@@ -224,8 +226,8 @@ export default function CalendarPage() {
           )}
 
           {scope === 'all' && <div className="no-scrollbar -mx-5 mb-4 flex gap-2 overflow-x-auto px-5 pb-1">
-            <Chip active={!memberFilter} onClick={() => setMemberFilter(null)}>Everyone</Chip>
-            {me && <Chip active={memberFilter === me.id} onClick={() => setMemberFilter(me.id)}>Me</Chip>}
+            <Chip active={!memberFilter} onClick={() => setMemberFilter(null)}>{tr("Everyone")}</Chip>
+            {me && <Chip active={memberFilter === me.id} onClick={() => setMemberFilter(me.id)}>{tr("Me")}</Chip>}
             {members.filter((m) => m.id !== me?.id).map((m) => <Chip key={m.id} color={m.color} active={memberFilter === m.id} onClick={() => setMemberFilter(m.id)}>{m.display_name}</Chip>)}
           </div>}
 
@@ -239,7 +241,7 @@ export default function CalendarPage() {
             <button key={a.id} type="button" onClick={() => setLunarSheet(a)} data-testid="gio-banner"
               className="mb-3 flex w-full items-center gap-2.5 rounded-[20px] bg-soft px-4 py-2.5 text-left text-sm active:scale-[.99]">
               <span aria-hidden>🕯️</span><span className="font-medium">{a.title}</span>
-              <span className="min-w-0 flex-1 truncate text-muted">· {a.lunar_day}/{a.lunar_month} âm lịch{a.note ? ` · ${a.note}` : ''}</span>
+              <span className="min-w-0 flex-1 truncate text-muted">· {a.lunar_day}/{a.lunar_month} {tr("âm lịch")}{a.note ? ` · ${a.note}` : ''}</span>
               <ChevronRight className="h-4 w-4 shrink-0 text-muted" />
             </button>
           ))}
@@ -252,7 +254,7 @@ export default function CalendarPage() {
             </button>
           ))}
           {dayItems.length === 0 ? (
-            <div className="card"><Empty title={scope === 'mine' ? 'Nothing on your schedule' : scope === 'family' ? 'No family plans or routines' : 'Nothing scheduled'} action={<Button variant="secondary" onClick={() => setSheet({ kind: 'event' })}><CalendarPlus className="h-4 w-4" />Add event</Button>} /></div>
+            <div className="card"><Empty title={scope === 'mine' ? tr("Nothing on your schedule") : scope === 'family' ? tr("No family plans or routines") : tr("Nothing scheduled")} action={<Button variant="secondary" onClick={() => setSheet({ kind: 'event' })}><CalendarPlus className="h-4 w-4" />{tr("Add event")}</Button>} /></div>
           ) : (
             <List>
               {dayItems.map((i) => {
@@ -260,21 +262,21 @@ export default function CalendarPage() {
                 const faint = i.kind === 'schedule' || i.kind === 'block' || i.kind === 'busy'
                 const body = (
                   <div className="flex min-h-16 items-center gap-3 px-4 py-3">
-                    <div className="w-[62px] shrink-0 text-sm tabular-nums"><div className="font-medium">{i.allDay ? 'All day' : fmtTime(i.start, tz)}</div>{!i.allDay && i.end && <div className="text-xs text-muted">{fmtTime(i.end, tz)}</div>}</div>
+                    <div className="w-[62px] shrink-0 text-sm tabular-nums"><div className="font-medium">{i.allDay ? tr("All day") : fmtTime(i.start, tz)}</div>{!i.allDay && i.end && <div className="text-xs text-muted">{fmtTime(i.end, tz)}</div>}</div>
                     <span className="h-10 w-1 shrink-0 rounded-full" style={{ background: m?.color ?? 'var(--line-strong)', opacity: faint || i.upcoming ? 0.4 : 1 }} />
                     <div className="min-w-0 flex-1">
                       <div className={clsx('flex items-center gap-1.5 truncate font-medium', faint && 'text-muted')}>{i.kind === 'busy' && <Lock className="h-3.5 w-3.5" />}{i.repeat && <Repeat className="h-3.5 w-3.5 shrink-0" />}{i.title}</div>
                       <div className="truncate text-[13px] text-muted">
-                        {i.upcoming ? `Repeats ${i.repeat}` : m?.display_name ?? 'Family'}
-                        {i.kind === 'task' && !i.upcoming && (i.repeat ? ` · ${i.repeat}` : ' · task')}
-                        {i.kind === 'schedule' && ` · weekly · ${i.state}`}
+                        {i.upcoming ? tr("Repeats {repeat}", { repeat: i.repeat }) : m?.display_name ?? tr("Family")}
+                        {i.kind === 'task' && !i.upcoming && (i.repeat ? ` · ${i.repeat}` : ` · ${tr('task')}`)}
+                        {i.kind === 'schedule' && tr(" · weekly · {state}", { state: i.state })}
                         {i.kind === 'block' && ` · ${i.state}`}
                         {i.event?.location && ` · ${i.event.location}`}
-                        {i.event && !['homebase', 'demo'].includes(i.event.source) && (i.event.source === 'google' ? ' · Google Calendar' : i.event.source === 'apple' ? ' · Apple Calendar' : ` · from ${i.event.source}`)}
+                        {i.event && !['homebase', 'demo'].includes(i.event.source) && (i.event.source === 'google' ? ' · Google Calendar' : i.event.source === 'apple' ? ' · Apple Calendar' : tr(" · from {source}", { source: i.event.source }))}
                       </div>
                     </div>
-                    {conflicts.has(i.key) && <Badge tone="red">Conflict</Badge>}
-                    {i.kind === 'task' && i.status && ['unassigned', 'declined'].includes(i.status) && <Badge tone="amber">Open</Badge>}
+                    {conflicts.has(i.key) && <Badge tone="red">{tr("Conflict")}</Badge>}
+                    {i.kind === 'task' && i.status && ['unassigned', 'declined'].includes(i.status) && <Badge tone="amber">{tr("Open")}</Badge>}
                   </div>
                 )
                 if (i.kind === 'task') return <Link key={i.key} to={`/tasks/${i.taskId}`} className="block active:bg-soft">{body}</Link>
@@ -323,19 +325,19 @@ function AvailabilityTab({ onAddBlock, onEditBlock }: { onAddBlock: () => void; 
   return (
     <div>
       <div className="flex gap-2">
-        <Button variant="secondary" className="flex-1" onClick={onAddBlock}>Block out time</Button>
-        <Link to="/schedule" className="glass inline-flex min-h-11 flex-1 items-center justify-center rounded-full px-5 text-[15px] font-semibold">Weekly schedules</Link>
+        <Button variant="secondary" className="flex-1" onClick={onAddBlock}>{tr("Block out time")}</Button>
+        <Link to="/schedule" className="glass inline-flex min-h-11 flex-1 items-center justify-center rounded-full px-5 text-[15px] font-semibold">{tr("Weekly schedules")}</Link>
       </div>
-      <p className="muted mt-2 text-xs">Availability means someone <i>might</i> be able to help. Homebase always asks before assigning anything.</p>
+      <p className="muted mt-2 text-xs">{tr("Availability means someone")} <i>{tr("might")}</i> {tr("be able to help. Homebase always asks before assigning anything.")}</p>
 
       <div className="glass mt-4 rounded-[24px] p-3" data-testid="avail-week">
         <div className="mb-2 flex items-center justify-between">
-          <button aria-label="Previous week" onClick={() => shiftWeek(-1)} className="rounded-full p-1.5 hover:bg-soft"><ChevronLeft className="h-5 w-5" /></button>
+          <button aria-label={tr("Previous week")} onClick={() => shiftWeek(-1)} className="rounded-full p-1.5 hover:bg-soft"><ChevronLeft className="h-5 w-5" /></button>
           <div className="flex items-center gap-2 text-sm font-semibold">
             <span data-testid="avail-week-label">{label}</span>
-            {week !== thisSunday && <button onClick={() => { setWeek(thisSunday); setPick(null) }} className="rounded-full bg-soft px-2.5 py-0.5 text-xs font-medium">This week</button>}
+            {week !== thisSunday && <button onClick={() => { setWeek(thisSunday); setPick(null) }} className="rounded-full bg-soft px-2.5 py-0.5 text-xs font-medium">{tr("This week")}</button>}
           </div>
-          <button aria-label="Next week" onClick={() => shiftWeek(1)} className="rounded-full p-1.5 hover:bg-soft"><ChevronRight className="h-5 w-5" /></button>
+          <button aria-label={tr("Next week")} onClick={() => shiftWeek(1)} className="rounded-full p-1.5 hover:bg-soft"><ChevronRight className="h-5 w-5" /></button>
         </div>
         <div className="grid grid-cols-[64px_repeat(7,1fr)] gap-1 text-center">
           <span />
@@ -346,7 +348,7 @@ function AvailabilityTab({ onAddBlock, onEditBlock }: { onAddBlock: () => void; 
           ))}
           {members.map((m) => (
             <Fragment key={m.id}>
-              <span className="flex min-w-0 items-center gap-1 text-left text-xs font-semibold"><Avatar member={m} size={18} /><span className="truncate">{m.id === me?.id ? 'Me' : m.display_name}</span></span>
+              <span className="flex min-w-0 items-center gap-1 text-left text-xs font-semibold"><Avatar member={m} size={18} /><span className="truncate">{m.id === me?.id ? tr("Me") : m.display_name}</span></span>
               {days.map((x, i) => {
                 const mins = loads[m.id]?.[i]?.mins ?? 0
                 const h = Math.round(mins / 30) / 2
@@ -363,18 +365,18 @@ function AvailabilityTab({ onAddBlock, onEditBlock }: { onAddBlock: () => void; 
             </Fragment>
           ))}
         </div>
-        <p className="muted mt-2 px-1 text-[11px]">Hours busy each day · darker = busier. Tap a day for details.</p>
+        <p className="muted mt-2 px-1 text-[11px]">{tr("Hours busy each day · darker = busier. Tap a day for details.")}</p>
       </div>
 
       {sel && selMember && selDay && (
         <div className="card mt-3" data-testid="avail-detail">
           <div className="mb-2 flex items-center gap-2">
             <Avatar member={selMember} size={24} />
-            <div className="min-w-0 flex-1 font-semibold">{selMember.id === me?.id ? 'Me' : selMember.display_name} · {format(d(days[sel.col]), 'EEE MMM d')}</div>
-            <Link to={selMember.id === me?.id ? '/schedule' : `/schedule/${selMember.id}`} className="text-sm font-semibold text-accent">Open schedule</Link>
+            <div className="min-w-0 flex-1 font-semibold">{selMember.id === me?.id ? tr("Me") : selMember.display_name} · {format(d(days[sel.col]), 'EEE MMM d')}</div>
+            <Link to={selMember.id === me?.id ? '/schedule' : `/schedule/${selMember.id}`} className="text-sm font-semibold text-accent">{tr("Open schedule")}</Link>
           </div>
-          {busy.isLoading ? <p className="muted text-sm">Loading…</p> : selDay.items.length === 0 ? (
-            <p className="muted text-sm">Nothing planned — free all day. They’ll still be asked first.</p>
+          {busy.isLoading ? <p className="muted text-sm">{tr("Loading…")}</p> : selDay.items.length === 0 ? (
+            <p className="muted text-sm">{tr("Nothing planned — free all day. They’ll still be asked first.")}</p>
           ) : (
             <ul className="space-y-1">
               {selDay.items.map((it, i) => {
@@ -394,7 +396,7 @@ function AvailabilityTab({ onAddBlock, onEditBlock }: { onAddBlock: () => void; 
           )}
           {selDay.items.length > 0 && (
             <p className="mt-2 rounded-xl bg-soft px-3 py-2 text-sm" data-testid="avail-free">
-              {selDay.free.length ? <>Free {selDay.free.map(([a, b]) => b >= 1320 ? `after ${minLabel(a)}` : `${minLabel(a)} – ${minLabel(b)}`).join(', ')}</> : 'No free hour between 7 AM and 10 PM'}
+              {selDay.free.length ? <>{tr("Free")} {selDay.free.map(([a, b]) => b >= 1320 ? tr("after {a}", { a: minLabel(a) }) : `${minLabel(a)} – ${minLabel(b)}`).join(', ')}</> : tr("No free hour between 7 AM and 10 PM")}
             </p>
           )}
         </div>

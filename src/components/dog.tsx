@@ -10,12 +10,13 @@ import { fmtTime, relative } from '../lib/time'
 import type { CareType, Pet, PetStatus, PottyResult } from '../lib/types'
 import { useHH, useNow } from '../app/household'
 import { Avatar } from './ui'
+import { tr } from '../lib/i18n'
 
 export const POTTY_OPTIONS: { value: PottyResult; label: string; emoji: string }[] = [
-  { value: 'pee', label: 'Pee', emoji: '💧' },
-  { value: 'poop', label: 'Poop', emoji: '💩' },
-  { value: 'both', label: 'Both', emoji: '✅' },
-  { value: 'none', label: 'Didn’t go', emoji: '🚫' },
+  { value: 'pee', label: tr("Pee"), emoji: '💧' },
+  { value: 'poop', label: tr("Poop"), emoji: '💩' },
+  { value: 'both', label: tr("Both"), emoji: '✅' },
+  { value: 'none', label: tr("Didn’t go"), emoji: '🚫' },
 ]
 
 export function useLogCare() {
@@ -30,7 +31,7 @@ export function useLogCare() {
         p_notes: opts.notes ?? null, p_custom_label: opts.label ?? null, p_done_by: opts.doneBy ?? null,
       }))
       ;['pet-status', 'dog-logs', 'tasks'].forEach((k) => qc.invalidateQueries({ queryKey: [k] }))
-      const what = type === 'potty' ? (opts.result === 'none' ? 'Outing logged — we’ll remind you to try again soon' : 'Potty break logged — timer reset') : `${type[0].toUpperCase() + type.slice(1)} logged`
+      const what = type === 'potty' ? (opts.result === 'none' ? tr("Outing logged — we’ll remind you to try again soon") : tr("Potty break logged — timer reset")) : tr("{v} logged", { v: type[0].toUpperCase() + type.slice(1) })
       toast.success(what)
       return true
     } catch (e) { toast.error(errorMessage(e)); return false } finally { setBusy(null) }
@@ -67,19 +68,19 @@ export function PottyStatusLine({ status, pet }: { status: PetStatus | null | un
       <div className={clsx('flex items-center gap-2 text-[17px] font-semibold', c.overdue ? 'text-danger' : 'text-ink')}>
         {status.retry_due_at ? <Droplet className="h-5 w-5" /> : <Droplets className="h-5 w-5" />}
         {status.next_reminder_at
-          ? c.overdue ? `${pet.name} is ${c.label}` : `Next potty in ${c.label}`
-          : 'No potty break logged yet'}
+          ? c.overdue ? `${pet.name} is ${c.label}` : tr("Next potty in {c}", { c: c.label })
+          : tr("No potty break logged yet")}
       </div>
       {status.next_reminder_at && (
-        <div className="muted">{status.retry_due_at ? 'Retry' : 'Due'} at {fmtTime(status.next_reminder_at, tz)}
-          {status.retry_due_at && ` · last try at ${fmtTime(status.last_outing_at, tz)} didn’t go`}</div>
+        <div className="muted">{status.retry_due_at ? tr("Retry") : tr("Due")} {tr("at")} {fmtTime(status.next_reminder_at, tz)}
+          {status.retry_due_at && tr(" · last try at {tz} didn’t go", { tz: fmtTime(status.last_outing_at, tz) })}</div>
       )}
       {status.last_success_at && (
-        <div className="muted flex items-center gap-1.5">Last success {fmtTime(status.last_success_at, tz)} ({relative(status.last_success_at, now)})
-          {by && <> by <Avatar member={by} size={18} /> {by.display_name}</>}</div>
+        <div className="muted flex items-center gap-1.5">{tr("Last success")} {fmtTime(status.last_success_at, tz)} ({relative(status.last_success_at, now)})
+          {by && <> {tr("by")} <Avatar member={by} size={18} /> {by.display_name}</>}</div>
       )}
       {status.next_task_id && (
-        <div className="muted">Next break: {nextBy ? <b className="text-ink">{nextBy.display_name}</b> : status.next_task_status === 'requested' ? 'request sent, waiting for an answer' : 'open — anyone can take it'}</div>
+        <div className="muted">{tr("Next break:")} {nextBy ? <b className="text-ink">{nextBy.display_name}</b> : status.next_task_status === 'requested' ? tr("request sent, waiting for an answer") : tr("open — anyone can take it")}</div>
       )}
     </div>
   )
@@ -91,5 +92,5 @@ export function CareIcon({ type }: { type: CareType }) {
 }
 
 export function CloseX({ onClick }: { onClick: () => void }) {
-  return <button onClick={onClick} className="rounded-full p-1 hover:bg-soft" aria-label="Remove"><X className="h-4 w-4" /></button>
+  return <button onClick={onClick} className="rounded-full p-1 hover:bg-soft" aria-label={tr("Remove")}><X className="h-4 w-4" /></button>
 }

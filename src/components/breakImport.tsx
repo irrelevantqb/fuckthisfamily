@@ -12,6 +12,7 @@ import { routinesFor, schedulesFor } from '../lib/breaks'
 import { canManage } from '../pages/Schedule'
 import { breakDates, useUpcomingBreaks } from './breaks'
 import { Avatar, Button, Chip } from './ui'
+import { tr } from '../lib/i18n'
 
 type BreakProposal = { kind: string; title: string; date: string; until?: string | null }
 type Turn = { kids?: string[]; proposals?: BreakProposal[]; saved?: number; declined?: Record<number, boolean> }
@@ -58,21 +59,21 @@ export function BreakImportReview({ turn, onSaved, onDecline }: { turn: Turn; on
       }
       ;['breaks', 'tasks', 'series', 'busy', 'schedules', 'suggest'].forEach((k) => qc.invalidateQueries({ queryKey: [k] }))
       setSaved(n); onSaved(n)
-      toast.success(`Added ${n} break${n === 1 ? '' : 's'}`)
+      toast.success(tr("Added {n} break{v}", { n: n, v: n === 1 ? '' : 's' }))
     } catch (e) { toast.error(errorMessage(e)) } finally { setSaving(false) }
   }
 
   return (
     <div className="card space-y-3 py-4" data-testid="break-review">
-      <p className="font-semibold">Days off found</p>
+      <p className="font-semibold">{tr("Days off found")}</p>
       <div>
-        <span className="label">Whose school?</span>
+        <span className="label">{tr("Whose school?")}</span>
         <div className="flex flex-wrap gap-2">
           {members.filter((m) => m.id !== me?.id).map((m) => (
             <Chip key={m.id} color={m.color} active={kids.includes(m.id)} onClick={() => saved === null && setKids(kids.includes(m.id) ? kids.filter((x) => x !== m.id) : [...kids, m.id])}><Avatar member={m} size={18} />{m.display_name}</Chip>
           ))}
         </div>
-        {!kids.length && <p className="mt-1.5 text-xs text-muted">Pick at least one person: their weekly times and routines pause on these days.</p>}
+        {!kids.length && <p className="mt-1.5 text-xs text-muted">{tr("Pick at least one person: their weekly times and routines pause on these days.")}</p>}
       </div>
       <ul className="space-y-2">
         {items.map((it, k) => {
@@ -80,32 +81,32 @@ export function BreakImportReview({ turn, onSaved, onDecline }: { turn: Turn; on
           return (
             <li key={k} className={clsx('rounded-2xl bg-soft p-3', !it.on && 'opacity-50')}>
               <div className="flex items-center gap-2">
-                {edit && <input type="checkbox" checked={it.on} onChange={(e) => set(k, { on: e.target.checked })} aria-label={`Include ${it.title}`} className="h-5 w-5 accent-[var(--accent)]" />}
+                {edit && <input type="checkbox" checked={it.on} onChange={(e) => set(k, { on: e.target.checked })} aria-label={tr("Include {it}", { it: it.title })} className="h-5 w-5 accent-[var(--accent)]" />}
                 <Palmtree className="h-4 w-4 shrink-0 text-muted" />
-                {edit ? <input className="input !min-h-9 min-w-0 flex-1 !rounded-xl !px-2.5 !py-1 font-semibold" value={it.title} maxLength={80} onChange={(e) => set(k, { title: e.target.value })} aria-label="Name" />
+                {edit ? <input className="input !min-h-9 min-w-0 flex-1 !rounded-xl !px-2.5 !py-1 font-semibold" value={it.title} maxLength={80} onChange={(e) => set(k, { title: e.target.value })} aria-label={tr("Name")} />
                   : <span className={clsx('min-w-0 flex-1 font-semibold', (!it.on || declined) && 'line-through')}>{it.title}</span>}
               </div>
               {edit ? (
                 <div className="mt-2 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 pl-7 text-sm">
-                  <input type="date" className="input !min-h-9 min-w-0 !rounded-xl !px-1.5 !py-1 !text-[13px]" value={it.from} onChange={(e) => set(k, { from: e.target.value, to: it.to < e.target.value ? e.target.value : it.to })} aria-label={`${it.title} first day`} />
-                  <span className="text-muted">to</span>
-                  <input type="date" className="input !min-h-9 min-w-0 !rounded-xl !px-1.5 !py-1 !text-[13px]" value={it.to} min={it.from} onChange={(e) => set(k, { to: e.target.value })} aria-label={`${it.title} last day`} />
+                  <input type="date" className="input !min-h-9 min-w-0 !rounded-xl !px-1.5 !py-1 !text-[13px]" value={it.from} onChange={(e) => set(k, { from: e.target.value, to: it.to < e.target.value ? e.target.value : it.to })} aria-label={tr("{it} first day", { it: it.title })} />
+                  <span className="text-muted">{tr("to")}</span>
+                  <input type="date" className="input !min-h-9 min-w-0 !rounded-xl !px-1.5 !py-1 !text-[13px]" value={it.to} min={it.from} onChange={(e) => set(k, { to: e.target.value })} aria-label={tr("{it} last day", { it: it.title })} />
                 </div>
               ) : <p className="mt-0.5 pl-6 text-sm">{breakDates({ starts_on: it.from, ends_on: it.to })}</p>}
-              {b && <p className="mt-1 pl-6 text-xs text-muted">Overlaps {b.title} ({breakDates(b)}) — will be added to it</p>}
+              {b && <p className="mt-1 pl-6 text-xs text-muted">{tr("Overlaps")} {b.title} ({breakDates(b)}{tr(") — will be added to it")}</p>}
             </li>
           )
         })}
       </ul>
       {saved !== null ? (
-        <Link to="/tasks?tab=routines" className="inline-flex items-center gap-1.5 text-sm font-semibold"><Check className="h-4 w-4" />Added {saved} · See breaks</Link>
+        <Link to="/tasks?tab=routines" className="inline-flex items-center gap-1.5 text-sm font-semibold"><Check className="h-4 w-4" />{tr("Added")} {saved} {tr("· See breaks")}</Link>
       ) : declined ? (
-        <div className="flex items-center gap-3 text-sm text-muted">Declined<button className="font-semibold text-accent" onClick={() => onDecline(false)}>Undo</button></div>
-      ) : !isAdult ? <p className="text-sm text-muted">Ask a grown-up to add these breaks.</p> : (
+        <div className="flex items-center gap-3 text-sm text-muted">{tr("Declined")}<button className="font-semibold text-accent" onClick={() => onDecline(false)}>{tr("Undo")}</button></div>
+      ) : !isAdult ? <p className="text-sm text-muted">{tr("Ask a grown-up to add these breaks.")}</p> : (
         <div className="flex gap-2">
-          <Button className="flex-1 whitespace-nowrap" onClick={save} loading={saving} disabled={!chosen.length || !kids.length}>Add {chosen.length} break{chosen.length === 1 ? '' : 's'}</Button>
-          <Button variant="secondary" onClick={() => setEdit(!edit)}>{edit ? 'Done' : 'Adjust'}</Button>
-          <Button variant="ghost" onClick={() => onDecline(true)}>Decline</Button>
+          <Button className="flex-1 whitespace-nowrap" onClick={save} loading={saving} disabled={!chosen.length || !kids.length}>{tr("Add")} {chosen.length} {tr("break")}{chosen.length === 1 ? '' : 's'}</Button>
+          <Button variant="secondary" onClick={() => setEdit(!edit)}>{edit ? tr("Done") : tr("Adjust")}</Button>
+          <Button variant="ghost" onClick={() => onDecline(true)}>{tr("Decline")}</Button>
         </div>
       )}
     </div>

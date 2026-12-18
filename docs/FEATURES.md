@@ -242,3 +242,10 @@
 - **Show Tết & lunar holidays** (its own switch, on by default, per phone): holidays appear as a banner on their day (and in red on the calendar): Giao thừa, Tết (Mùng 1–3), Rằm tháng Giêng, Tết Hàn Thực, Giỗ Tổ Hùng Vương, Phật Đản, Tết Đoan Ngọ, Vu Lan, Trung Thu, Ông Công Ông Táo.
 - Both switches are also on the calendar itself, next to Today/Week: **Âm lịch** and **🏮 Tết**. With lunar dates off and Tết on, only holiday days get a small lantern.
 - **Giỗ & yearly lunar dates:** add a name and the lunar day/month, or pick a solar date and it's converted (handy if you know the date someone passed away). It shows on the right day every year (day 30 in a 29-day month is kept on day 29), and everyone with an account gets a push at 8 AM on the day and, if chosen, 1/3/7/14 days before. Tap it on the calendar to edit.
+
+## Vietnamese (Settings → Language)
+- **Per person:** each person picks **English** or **Tiếng Việt** in Settings → App → Language. It's saved on their profile, so every phone they sign in on follows it. An admin can set it for someone else from Settings → Family → (person) → Language, which is handy for grandparents.
+- **The app:** menus, buttons, Home, Tasks, task details, asks, Calendar, Dog, Chat, Settings and the rest switch to Vietnamese. Dates read the Vietnamese way (Thứ Sáu, 18/12) on a 24-hour clock.
+- **Notifications:** pushes and the bell list come in Vietnamese for that person, e.g. "Mom nhờ bạn làm thay: Pick up Khang". The "I'm done / Need help" buttons become "Xong rồi / Cần giúp".
+- **Ask AI** answers in Vietnamese for them.
+- **What stays as written:** anything people type (task titles, messages, names) is never translated. A few rare server error messages stay in English.

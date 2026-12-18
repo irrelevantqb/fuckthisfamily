@@ -1,6 +1,7 @@
 // Weekly schedule helpers (work, school…). Times are wall-clock in the household's time zone.
 // A shift whose end is at or before its start runs overnight and ends the next day.
-import { addDays, format } from 'date-fns'
+import { addDays } from 'date-fns'
+import { format } from './dates'
 import { DAY_NAMES, inTz, localToIso, timeLabel } from './time'
 import type { RecurringSchedule, ScheduleException } from './types'
 

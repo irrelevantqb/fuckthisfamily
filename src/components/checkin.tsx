@@ -11,6 +11,7 @@ import type { Task } from '../lib/types'
 import { KIND_META } from './tasks'
 import { NeedHelpSheet, SERIES_KEYS } from './routines'
 import { Button } from './ui'
+import { tr } from '../lib/i18n'
 
 /** My tasks whose time is up but that aren't marked done: "Did you finish?" */
 export function useMyCheckins(): Task[] {
@@ -44,7 +45,7 @@ export function CheckInCard({ task, onAnswered, startWithHelp }: { task: Task; o
       else must(await supabase.rpc('snooze_checkin', { p_task: task.id, p_minutes: 15 }))
       SERIES_KEYS.forEach((k) => qc.invalidateQueries({ queryKey: [k] }))
       qc.invalidateQueries({ queryKey: ['notifications'] })
-      toast.success(kind === 'done' ? 'Nice — marked done' : 'OK — we’ll ask again in 15 minutes')
+      toast.success(kind === 'done' ? tr("Nice — marked done") : 'OK — we’ll ask again in 15 minutes')
       onAnswered?.(kind)
     } catch (e) { toast.error(errorMessage(e)) } finally { setBusy(null) }
   }
@@ -53,23 +54,23 @@ export function CheckInCard({ task, onAnswered, startWithHelp }: { task: Task; o
     <div className="flex flex-col">
       <div className="flex justify-center">
         <span className="inline-flex items-center gap-1.5 rounded-full bg-soft px-3 py-1 text-[13px] font-semibold">
-          <Clock className="h-3.5 w-3.5" />{end ? `Was until ${fmtTime(end, tz)}` : 'Check-in'}
+          <Clock className="h-3.5 w-3.5" />{end ? tr("Was until {tz}", { tz: fmtTime(end, tz) }) : tr("Check-in")}
         </span>
       </div>
       <div className="mt-6 flex flex-col items-center text-center">
         <span className="flex h-20 w-20 items-center justify-center rounded-full bg-accent text-accent-fg"><Icon className="h-9 w-9" /></span>
-        <p className="mt-5 text-[15px] text-muted">Did you finish</p>
+        <p className="mt-5 text-[15px] text-muted">{tr("Did you finish")}</p>
         <h2 className="mt-1 font-display text-[30px] font-normal leading-tight">{task.title}?</h2>
         <p className="mt-2 text-sm text-muted">{fmtWhen(task.due_at, tz)} · {durationLabel(task.duration_min)}</p>
         {task.location && <p className="mt-1 inline-flex items-center gap-1 text-sm text-muted"><MapPin className="h-3.5 w-3.5" />{task.location}</p>}
       </div>
       <div className="mt-7 space-y-2.5">
-        <Button size="lg" className="w-full" loading={busy === 'done'} disabled={!!busy} onClick={() => act('done')}><Check className="h-5 w-5" />Yes, I’m done</Button>
+        <Button size="lg" className="w-full" loading={busy === 'done'} disabled={!!busy} onClick={() => act('done')}><Check className="h-5 w-5" />{tr("Yes, I’m done")}</Button>
         <div className="grid grid-cols-2 gap-2.5">
-          <Button size="lg" variant="secondary" loading={busy === 'later'} disabled={!!busy} onClick={() => act('later')}>Not yet</Button>
-          <Button size="lg" variant="secondary" disabled={!!busy} onClick={() => setHelp(true)}><HandHelping className="h-4 w-4" />Need help</Button>
+          <Button size="lg" variant="secondary" loading={busy === 'later'} disabled={!!busy} onClick={() => act('later')}>{tr("Not yet")}</Button>
+          <Button size="lg" variant="secondary" disabled={!!busy} onClick={() => setHelp(true)}><HandHelping className="h-4 w-4" />{tr("Need help")}</Button>
         </div>
-        <p className="pt-1 text-center text-xs text-muted">“Not yet” asks again in 15 minutes.</p>
+        <p className="pt-1 text-center text-xs text-muted">{tr("“Not yet” asks again in 15 minutes.")}</p>
       </div>
       <NeedHelpSheet open={help} onClose={() => { setHelp(false); }} task={task} series={series} onSent={() => onAnswered?.('help')} />
     </div>

@@ -1,9 +1,10 @@
 import { useState } from 'react'
+import { tr } from './i18n'
 
 /** Which slice of the family's day to show: everything, just my own schedule, or family things + routines. */
 export type Scope = 'all' | 'mine' | 'family'
 export const SCOPE_OPTIONS: { value: Scope; label: string }[] = [
-  { value: 'all', label: 'All' }, { value: 'mine', label: 'My schedule' }, { value: 'family', label: 'Family & routines' },
+  { value: 'all', label: tr("All") }, { value: 'mine', label: tr("My schedule") }, { value: 'family', label: tr("Family & routines") },
 ]
 
 /** A remembered (per phone) scope choice. */

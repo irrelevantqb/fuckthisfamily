@@ -4,6 +4,7 @@ import { createContext, useContext, useEffect, useMemo, useState, type ReactNode
 import { supabase } from '../lib/supabase'
 import { must } from '../lib/errors'
 import type { Household, Member, Pet } from '../lib/types'
+import { applyLang } from '../lib/i18n'
 
 interface Ctx {
   session: Session | null
@@ -106,6 +107,10 @@ export function HouseholdProvider({ children }: { children: ReactNode }) {
     document.addEventListener('visibilitychange', onVisible)
     return () => { supabase.removeChannel(channel); document.removeEventListener('visibilitychange', onVisible) }
   }, [hid, qc])
+
+  // speak each person's language: follow the one saved on their member row (reloads once if it changed)
+  const myLang = (membersQ.data ?? []).find((m) => m.user_id === uid)?.language
+  useEffect(() => { if (myLang) applyLang(myLang) }, [myLang])
 
   const value = useMemo<Ctx>(() => {
     const members = membersQ.data ?? []

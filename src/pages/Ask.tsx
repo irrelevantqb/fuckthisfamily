@@ -14,7 +14,9 @@ import { errorMessage, must } from '../lib/errors'
 import { resizeImage } from '../lib/images'
 import { askMedia, setAskTurns, useAskTurns } from '../lib/askStore'
 import { DAY_NAMES, fmtWhen, localToIso, nowIn, timeLabel, todayStr } from '../lib/time'
-import { addDays, format, parseISO } from 'date-fns'
+import { addDays, parseISO } from 'date-fns'
+import { format } from '../lib/dates'
+import { tr } from '../lib/i18n'
 
 type Who = string // 'me' | 'open' | 'everyone' | 'available' | member id
 interface Proposal { kind: 'task' | 'event' | 'busy' | 'change' | 'break'; target?: { type: 'task' | 'event'; id: string; old_starts_at: string; old_title: string; all_day: boolean }; end_time?: string | null; repeat_days?: number[] | null; from?: string | null; until?: string | null; title: string; date: string; time: string | null; duration_min: number; starts_at: string; all_day: boolean; who: Who; who_label: string; location: string | null; notes: string | null }
@@ -23,7 +25,7 @@ type ImportKind = 'import' | 'classes' | 'school'
 interface Turn { id: number; mode: Mode; forDate?: string; replace?: boolean; kids?: string[]; you: string; photo?: string; voice?: boolean; answer?: string; proposals?: Proposal[]; error?: string; pending?: boolean; done?: Record<number, string>; saved?: number; declined?: Record<number, boolean>
   /** what was sent, so Redo can ask again */ req?: { text?: string; hasMedia?: boolean } }
 
-const EXAMPLES = ['What’s happening tomorrow?', 'Who’s free Friday at 3pm?', 'Pick up Khang tomorrow at 3pm, ask everyone', 'Ngày mai có gì?']
+const EXAMPLES = [tr("What’s happening tomorrow?"), tr("Who’s free Friday at 3pm?"), tr("Pick up Khang tomorrow at 3pm, ask everyone"), tr("Ngày mai có gì?")]
 
 const toBase64 = (b: Blob) => new Promise<string>((res, rej) => {
   const r = new FileReader()
@@ -79,7 +81,7 @@ export default function AskPage() {
   async function run(id: number, m: Mode, day: string | undefined, reqText: string | undefined, media: { mime: string; data: string } | undefined, redoOf?: string) {
     try {
       const note = redoOf ? `\n\n(Your earlier answer didn't work for me: "${redoOf.slice(0, 400)}". Please try again, differently.)` : ''
-      const base = reqText ?? (m === 'plan' ? `Plan my day for ${day ?? 'today'}.` : media ? (media.mime.startsWith('audio') ? 'Here is my voice note.' : 'Here is a photo.') : '')
+      const base = reqText ?? (m === 'plan' ? tr("Plan my day for {day}.", { day: day ?? 'today' }) : media ? (media.mime.startsWith('audio') ? tr("Here is my voice note.") : tr("Here is a photo.")) : '')
       const r = await callFunction<{ answer: string; proposals: Proposal[] }>('ai', {
         household: hid, text: redoOf ? (base + note).slice(0, 2000) : reqText, media, redo: !!redoOf,
         history: history(id), ...(m === 'ask' ? {} : { mode: m, for_date: day }),
@@ -101,10 +103,10 @@ export default function AskPage() {
   function redo(t: Turn) {
     if (busy) return
     const media = askMedia.get(t.id)
-    if (t.req?.hasMedia && !media) { toast.error('The photo or voice note isn’t on this phone anymore. Send it again.'); return }
+    if (t.req?.hasMedia && !media) { toast.error(tr("The photo or voice note isn’t on this phone anymore. Send it again.")); return }
     const prev = t.answer
     setTurns((x) => x.map((y) => y.id === t.id ? { ...y, pending: true, error: undefined } : y))
-    run(t.id, t.mode, t.forDate, t.req?.text ?? (t.mode === 'plan' ? undefined : t.you), media, prev || 'no answer')
+    run(t.id, t.mode, t.forDate, t.req?.text ?? (t.mode === 'plan' ? undefined : t.you), media, prev || tr("no answer"))
   }
   function sendText(v = text) {
     if (!v.trim() || busy) return
@@ -114,8 +116,8 @@ export default function AskPage() {
   async function sendPhoto(file: File) {
     try {
       if (file.type === 'application/pdf') {
-        if (file.size > 4 * 1024 * 1024) { toast.error('That PDF is too big (over 4 MB). Send a photo or screenshot of the page instead.'); return }
-        await ask(text.trim() || `${file.name || 'Calendar'} (PDF)`, { media: { mime: 'application/pdf', data: await toBase64(file) } })
+        if (file.size > 4 * 1024 * 1024) { toast.error(tr("That PDF is too big (over 4 MB). Send a photo or screenshot of the page instead.")); return }
+        await ask(text.trim() || tr("{v} (PDF)", { v: file.name || tr("Calendar") }), { media: { mime: 'application/pdf', data: await toBase64(file) } })
         setText(''); return
       }
       const small = await resizeImage(file, 1600)
@@ -123,13 +125,13 @@ export default function AskPage() {
       const thumb = await resizeImage(file, 480)
       const url = `data:${thumb.type || 'image/jpeg'};base64,${await toBase64(thumb)}`
       const caption = text.trim()
-      await ask(caption || (mode === 'import' ? `My schedule for ${dayName(forDate, tz)}` : mode === 'classes' ? 'My class schedule' : mode === 'school' ? 'School calendar' : 'What’s on this?'), { photo: url, media: { mime: small.type || 'image/jpeg', data } })
+      await ask(caption || (mode === 'import' ? tr("My schedule for {tz}", { tz: dayName(forDate, tz) }) : mode === 'classes' ? tr("My class schedule") : mode === 'school' ? tr("School calendar") : tr("What’s on this?")), { photo: url, media: { mime: small.type || 'image/jpeg', data } })
       setText('')
     } catch (e) { toast.error(errorMessage(e)) }
   }
   async function toggleVoice() {
     if (rec) { rec.r.stop(); return }
-    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') { toast.error('Voice notes don’t work in this browser. Try your keyboard’s microphone instead.'); return }
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') { toast.error(tr("Voice notes don’t work in this browser. Try your keyboard’s microphone instead.")); return }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
       const type = ['audio/mp4', 'audio/webm', 'audio/ogg'].find((t) => MediaRecorder.isTypeSupported?.(t))
@@ -140,22 +142,22 @@ export default function AskPage() {
         stream.getTracks().forEach((t) => t.stop())
         setRec(null); setSecs(0)
         const blob = new Blob(chunks, { type: (r.mimeType || type || 'audio/mp4').split(';')[0] })
-        if (blob.size < 1000) { toast.error('That was too short. Hold on a bit longer.'); return }
+        if (blob.size < 1000) { toast.error(tr("That was too short. Hold on a bit longer.")); return }
         await ask('🎤 Voice note', { voice: true, media: { mime: blob.type, data: await toBase64(blob) } })
       }
       r.start()
       setRec({ r, started: Date.now() })
-    } catch { toast.error('Allow the microphone to record a voice note.') }
+    } catch { toast.error(tr("Allow the microphone to record a voice note.")) }
   }
 
   if (configured.data === false) {
     return (
       <div>
-        <PageHeader title="Ask AI" back="/" />
+        <PageHeader title={tr("Ask AI")} back="/" />
         <Card className="text-center">
           <Sparkles className="mx-auto mb-2 h-10 w-10" />
-          <p className="text-[15px]">Ask AI isn’t set up yet.</p>
-          <p className="mt-2 text-sm text-muted">The person who runs Homebase needs to add a free Google Gemini key. Then you can ask questions, snap flyers and send voice notes.</p>
+          <p className="text-[15px]">{tr("Ask AI isn’t set up yet.")}</p>
+          <p className="mt-2 text-sm text-muted">{tr("The person who runs Homebase needs to add a free Google Gemini key. Then you can ask questions, snap flyers and send voice notes.")}</p>
         </Card>
       </div>
     )
@@ -163,32 +165,32 @@ export default function AskPage() {
 
   return (
     <div className="flex min-h-[calc(100dvh-8rem)] flex-col">
-      <PageHeader title="Ask AI" subtitle="Questions, flyers, voice notes" back="/"
-        action={turns.length > 0 && <Button size="sm" variant="secondary" disabled={busy} onClick={() => { if (confirm('Start a new chat? This one will be cleared.')) { turns.forEach((t) => askMedia.delete(t.id)); setTurns(() => []) } }}><MessageSquarePlus className="h-4 w-4" />New chat</Button>} />
+      <PageHeader title={tr("Ask AI")} subtitle={tr("Questions, flyers, voice notes")} back="/"
+        action={turns.length > 0 && <Button size="sm" variant="secondary" disabled={busy} onClick={() => { if (confirm(tr("Start a new chat? This one will be cleared."))) { turns.forEach((t) => askMedia.delete(t.id)); setTurns(() => []) } }}><MessageSquarePlus className="h-4 w-4" />{tr("New chat")}</Button>} />
       <div className="flex-1 space-y-4">
         {importing && (
           <Card className="space-y-3">
             <div className="flex items-center gap-2">
-              <ScanText className="h-5 w-5 text-accent" /><p className="flex-1 font-semibold">Import</p>
-              <button aria-label="Close import" onClick={() => { setMode('ask'); if (params.get('import')) setParams({}, { replace: true }) }} className="rounded-full p-1 text-muted"><X className="h-4 w-4" /></button>
+              <ScanText className="h-5 w-5 text-accent" /><p className="flex-1 font-semibold">{tr("Import")}</p>
+              <button aria-label={tr("Close import")} onClick={() => { setMode('ask'); if (params.get('import')) setParams({}, { replace: true }) }} className="rounded-full p-1 text-muted"><X className="h-4 w-4" /></button>
             </div>
-            <Segmented value={mode} onChange={(v) => setMode(v as ImportKind)} options={[{ value: 'import', label: 'Day plan' }, { value: 'classes', label: 'Classes' }, { value: 'school', label: 'School calendar' }]} />
+            <Segmented value={mode} onChange={(v) => setMode(v as ImportKind)} options={[{ value: 'import', label: tr("Day plan") }, { value: 'classes', label: tr("Classes") }, { value: 'school', label: tr("School calendar") }]} />
             {mode === 'import' && <>
-              <p className="text-sm text-muted">Snap your written plan with the camera button, or type it below — like “after Jan 4 Mondays and Wednesdays Viet Club 2:45–4:30”. You’ll check everything before it’s saved.</p>
-              <label className="block"><span className="label">Which day?</span>
-                <input type="date" className="input" value={forDate} min={todayStr(tz)} onChange={(e) => setForDate(e.target.value || tomorrow(tz))} aria-label="Which day" />
+              <p className="text-sm text-muted">{tr("Snap your written plan with the camera button, or type it below — like “after Jan 4 Mondays and Wednesdays Viet Club 2:45–4:30”. You’ll check everything before it’s saved.")}</p>
+              <label className="block"><span className="label">{tr("Which day?")}</span>
+                <input type="date" className="input" value={forDate} min={todayStr(tz)} onChange={(e) => setForDate(e.target.value || tomorrow(tz))} aria-label={tr("Which day")} />
               </label>
-              <Toggle checked={replace} onChange={setReplace} label="Clear my other busy times that day first" description="Removes your one-time busy times on that day. Weekly schedules stay." />
+              <Toggle checked={replace} onChange={setReplace} label={tr("Clear my other busy times that day first")} description={tr("Removes your one-time busy times on that day. Weekly schedules stay.")} />
             </>}
             {mode === 'classes' && <>
-              <p className="text-sm text-muted">Screenshot your class schedule from the registration site (or type it). Each class becomes a weekly time from the first day of the term to the last.</p>
-              <label className="block"><span className="label">First day of the term (if the screenshot doesn’t say)</span>
-                <input type="date" className="input" value={termStart} onChange={(e) => setTermStart(e.target.value)} aria-label="First day of the term" />
+              <p className="text-sm text-muted">{tr("Screenshot your class schedule from the registration site (or type it). Each class becomes a weekly time from the first day of the term to the last.")}</p>
+              <label className="block"><span className="label">{tr("First day of the term (if the screenshot doesn’t say)")}</span>
+                <input type="date" className="input" value={termStart} onChange={(e) => setTermStart(e.target.value)} aria-label={tr("First day of the term")} />
               </label>
             </>}
             {mode === 'school' && <>
-              <p className="text-sm text-muted">Snap or upload (photo or PDF) the school-year calendar. Every day off becomes a break; pick whose school it is and their weekly times and routines pause on those days.</p>
-              <div><span className="label">Whose school calendar?</span>
+              <p className="text-sm text-muted">{tr("Snap or upload (photo or PDF) the school-year calendar. Every day off becomes a break; pick whose school it is and their weekly times and routines pause on those days.")}</p>
+              <div><span className="label">{tr("Whose school calendar?")}</span>
                 <div className="flex flex-wrap gap-2" data-testid="school-kids">
                   {members.filter((m) => m.id !== me?.id).map((m) => <Chip key={m.id} color={m.color} active={kids.includes(m.id)} onClick={() => setKids(kids.includes(m.id) ? kids.filter((x) => x !== m.id) : [...kids, m.id])}>{m.display_name}</Chip>)}
                 </div>
@@ -198,13 +200,13 @@ export default function AskPage() {
         )}
         {turns.length === 0 && mode === 'ask' && (
           <div className="pt-2">
-            <p className="px-1 text-[15px] text-muted">Ask about your family’s week, or tell me what needs doing. Snap a school flyer and I’ll find the dates. Nothing is added until you approve it.</p>
+            <p className="px-1 text-[15px] text-muted">{tr("Ask about your family’s week, or tell me what needs doing. Snap a school flyer and I’ll find the dates. Nothing is added until you approve it.")}</p>
             <div className="mt-4 grid grid-cols-2 gap-2">
               <button onClick={() => setMode('import')} className="card flex flex-col items-start gap-1 !p-4 text-left active:scale-[.98]">
-                <ScanText className="h-5 w-5 text-accent" /><span className="font-semibold">Import my schedule</span><span className="text-xs text-muted">Day plan, classes, or a school calendar</span>
+                <ScanText className="h-5 w-5 text-accent" /><span className="font-semibold">{tr("Import my schedule")}</span><span className="text-xs text-muted">{tr("Day plan, classes, or a school calendar")}</span>
               </button>
-              <button disabled={busy} onClick={() => { const d = planDay(tz); ask(`Plan my day (${dayName(d, tz)})`, { mode: 'plan', forDate: d }) }} className="card flex flex-col items-start gap-1 !p-4 text-left active:scale-[.98]">
-                <CalendarClock className="h-5 w-5 text-accent" /><span className="font-semibold">Plan my day</span><span className="text-xs text-muted">Focus blocks around what’s already on</span>
+              <button disabled={busy} onClick={() => { const d = planDay(tz); ask(tr("Plan my day ({tz})", { tz: dayName(d, tz) }), { mode: 'plan', forDate: d }) }} className="card flex flex-col items-start gap-1 !p-4 text-left active:scale-[.98]">
+                <CalendarClock className="h-5 w-5 text-accent" /><span className="font-semibold">{tr("Plan my day")}</span><span className="text-xs text-muted">{tr("Focus blocks around what’s already on")}</span>
               </button>
             </div>
             <div className="mt-4 flex flex-wrap gap-2">
@@ -221,7 +223,7 @@ export default function AskPage() {
               </div>
             </div>
             {t.pending ? (
-              <div className="glass inline-flex items-center gap-2 rounded-[20px] px-3.5 py-2 text-sm text-muted"><Loader2 className="h-4 w-4 animate-spin" />Thinking…</div>
+              <div className="glass inline-flex items-center gap-2 rounded-[20px] px-3.5 py-2 text-sm text-muted"><Loader2 className="h-4 w-4 animate-spin" />{tr("Thinking…")}</div>
             ) : t.error ? (
               <div className="glass inline-block rounded-[20px] px-3.5 py-2 text-[15px] text-danger">{t.error}</div>
             ) : (
@@ -236,8 +238,8 @@ export default function AskPage() {
               </>
             )}
             {!t.pending && (
-              <button onClick={() => redo(t)} disabled={busy} className="inline-flex items-center gap-1.5 rounded-full px-2 py-1 text-sm font-medium text-muted active:bg-soft disabled:opacity-40" aria-label={`Redo: ${t.you}`}>
-                <RotateCcw className="h-3.5 w-3.5" />{t.error ? 'Try again' : 'Redo'}
+              <button onClick={() => redo(t)} disabled={busy} className="inline-flex items-center gap-1.5 rounded-full px-2 py-1 text-sm font-medium text-muted active:bg-soft disabled:opacity-40" aria-label={tr("Redo: {you}", { you: t.you })}>
+                <RotateCcw className="h-3.5 w-3.5" />{t.error ? tr("Try again") : tr("Redo")}
               </button>
             )}
           </div>
@@ -248,30 +250,30 @@ export default function AskPage() {
       <div className="sticky bottom-24 z-30 -mx-5 mt-4 rounded-b-[28px] bg-canvas/85 px-5 pb-2 pt-3 backdrop-blur-xl">
         {turns.length > 0 && !importing && !rec && (
           <div className="no-scrollbar mb-2 flex gap-2 overflow-x-auto">
-            <button onClick={() => setMode('import')} className="glass inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-medium"><ScanText className="h-3.5 w-3.5 text-accent" />Import my schedule</button>
-            <button disabled={busy} onClick={() => { const d = planDay(tz); ask(`Plan my day (${dayName(d, tz)})`, { mode: 'plan', forDate: d }) }} className="glass inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-medium disabled:opacity-40"><CalendarClock className="h-3.5 w-3.5 text-accent" />Plan my day</button>
+            <button onClick={() => setMode('import')} className="glass inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-medium"><ScanText className="h-3.5 w-3.5 text-accent" />{tr("Import my schedule")}</button>
+            <button disabled={busy} onClick={() => { const d = planDay(tz); ask(tr("Plan my day ({tz})", { tz: dayName(d, tz) }), { mode: 'plan', forDate: d }) }} className="glass inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-medium disabled:opacity-40"><CalendarClock className="h-3.5 w-3.5 text-accent" />{tr("Plan my day")}</button>
           </div>
         )}
         <div className="flex items-end gap-2">
           <input ref={fileRef} type="file" accept={mode === 'school' ? 'image/*,application/pdf' : 'image/*'} hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) sendPhoto(f); e.target.value = '' }} />
-          <button aria-label="Snap a flyer" disabled={busy || !!rec} onClick={() => fileRef.current?.click()} className="glass flex h-11 w-11 shrink-0 items-center justify-center rounded-full disabled:opacity-40"><Camera className="h-5 w-5" /></button>
+          <button aria-label={tr("Snap a flyer")} disabled={busy || !!rec} onClick={() => fileRef.current?.click()} className="glass flex h-11 w-11 shrink-0 items-center justify-center rounded-full disabled:opacity-40"><Camera className="h-5 w-5" /></button>
           {rec ? (
-            <div className="input flex min-h-11 flex-1 items-center gap-2 !rounded-[22px] text-danger"><span className="h-2.5 w-2.5 animate-pulse rounded-full bg-danger" />Recording… {secs}s <span className="text-xs text-muted">(tap ■ to send)</span></div>
+            <div className="input flex min-h-11 flex-1 items-center gap-2 !rounded-[22px] text-danger"><span className="h-2.5 w-2.5 animate-pulse rounded-full bg-danger" />{tr("Recording…")} {secs}s <span className="text-xs text-muted">{tr("(tap ■ to send)")}</span></div>
           ) : (
-            <textarea rows={1} value={text} onChange={(e) => setText(e.target.value)} placeholder={mode === 'import' ? `Type your schedule for ${dayName(forDate, tz)}…` : mode === 'classes' ? 'Or paste your classes…' : mode === 'school' ? 'Or type the days off…' : 'Ask or tell me something…'} aria-label="Ask AI" maxLength={2000}
+            <textarea rows={1} value={text} onChange={(e) => setText(e.target.value)} placeholder={mode === 'import' ? tr("Type your schedule for {tz}…", { tz: dayName(forDate, tz) }) : mode === 'classes' ? tr("Or paste your classes…") : mode === 'school' ? tr("Or type the days off…") : tr("Ask or tell me something…")} aria-label={tr("Ask AI")} maxLength={2000}
               onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !('ontouchstart' in window)) { e.preventDefault(); sendText() } }}
               className="input max-h-32 min-h-11 flex-1 resize-none !rounded-[22px] !py-2.5" style={{ fieldSizing: 'content' } as React.CSSProperties} />
           )}
           {text.trim() && !rec ? (
-            <button aria-label="Send" disabled={busy} onClick={() => sendText()} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-accent text-accent-fg disabled:opacity-30"><ArrowUp className="h-5 w-5" strokeWidth={2.5} /></button>
+            <button aria-label={tr("Send")} disabled={busy} onClick={() => sendText()} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-accent text-accent-fg disabled:opacity-30"><ArrowUp className="h-5 w-5" strokeWidth={2.5} /></button>
           ) : (
-            <button aria-label={rec ? 'Stop and send voice note' : 'Record a voice note'} disabled={busy} onClick={toggleVoice}
+            <button aria-label={rec ? tr("Stop and send voice note") : tr("Record a voice note")} disabled={busy} onClick={toggleVoice}
               className={clsx('flex h-11 w-11 shrink-0 items-center justify-center rounded-full disabled:opacity-30', rec ? 'bg-danger text-white' : 'bg-accent text-accent-fg')}>
               {rec ? <Square className="h-4 w-4" fill="currentColor" /> : <Mic className="h-5 w-5" />}
             </button>
           )}
         </div>
-        <p className="mt-2 px-2 text-center text-[11px] text-muted">AI requests go to Google Gemini (free tier), which may use them to improve its products. Don’t include passwords or private details.</p>
+        <p className="mt-2 px-2 text-center text-[11px] text-muted">{tr("AI requests go to Google Gemini (free tier), which may use them to improve its products. Don’t include passwords or private details.")}</p>
       </div>
     </div>
   )
@@ -290,7 +292,7 @@ function Proposals({ turn, onDone, onDecline }: { turn: Turn; onDone: (i: number
           setAll(true)
           for (const i of left) { try { await approvers.current[i]?.() } catch { /* card shows its own error */ } }
           setAll(false)
-        }}>Accept all {left.length}</Button>
+        }}>{tr("Accept all")} {left.length}</Button>
       )}
     </div>
   )
@@ -349,10 +351,10 @@ function ProposalCard({ p: initial, doneId, declined, onDecline, register, onDon
   const Icon = p.kind === 'change' ? CalendarSync : p.kind === 'task' ? CheckSquare : CalendarPlus
   const endLabel = p.time && (p.kind === 'event' || p.kind === 'task' || (p.kind === 'change' && p.end_time)) && (p.end_time || p.duration_min)
     ? ` – ${timeLabel(p.end_time ?? plus(p.time, p.duration_min))}` : ''
-  const when = p.time ? fmtWhen(localToIso(p.date, p.time, tz), tz) + endLabel : `${fmtWhen(localToIso(p.date, '12:00', tz), tz).replace(/,?\s*\d{1,2}:\d{2}\s*[AP]M/i, '')} · ${p.kind === 'task' ? 'any time' : 'all day'}`
-  const whoLabel = p.kind === 'event' ? (p.who === 'me' ? 'Your calendar' : 'Family calendar')
-    : p.who === 'me' ? 'You' : p.who === 'open' ? 'Anyone can take it' : p.who === 'everyone' ? 'Ask everyone' : p.who === 'available' ? 'Ask whoever’s free'
-    : `Ask ${members.find((m) => m.id === p.who)?.display_name ?? 'them'}`
+  const when = p.time ? fmtWhen(localToIso(p.date, p.time, tz), tz) + endLabel : `${fmtWhen(localToIso(p.date, '12:00', tz), tz).replace(/,?\s*\d{1,2}:\d{2}\s*[AP]M/i, '')} · ${p.kind === 'task' ? tr("any time") : tr("all day")}`
+  const whoLabel = p.kind === 'event' ? (p.who === 'me' ? tr("Your calendar") : tr("Family calendar"))
+    : p.who === 'me' ? tr("You") : p.who === 'open' ? tr("Anyone can take it") : p.who === 'everyone' ? tr("Ask everyone") : p.who === 'available' ? tr("Ask whoever’s free")
+    : tr("Ask {m}", { m: members.find((m) => m.id === p.who)?.display_name ?? 'them' })
 
   return (
     <div className={clsx('card py-3.5', (doneId || declined) && 'opacity-70')} data-testid="proposal">
@@ -361,29 +363,29 @@ function ProposalCard({ p: initial, doneId, declined, onDecline, register, onDon
         <div className="min-w-0 flex-1">
           {edit ? (
             <div className="space-y-2">
-              <input className="input" value={p.title} onChange={(e) => setP({ ...p, title: e.target.value })} aria-label="Title" />
+              <input className="input" value={p.title} onChange={(e) => setP({ ...p, title: e.target.value })} aria-label={tr("Title")} />
               <div className="grid grid-cols-2 gap-2">
-                <input type="date" className="input" value={p.date} onChange={(e) => setP({ ...p, date: e.target.value })} aria-label="Date" />
+                <input type="date" className="input" value={p.date} onChange={(e) => setP({ ...p, date: e.target.value })} aria-label={tr("Date")} />
                 <input type="time" className="input" value={p.time ?? ''} onChange={(e) => {
                   const t = e.target.value || null
                   setP({ ...p, time: t, all_day: !t, end_time: t && p.duration_min ? plus(t, p.duration_min) : p.end_time })
-                }} aria-label="Start time" />
+                }} aria-label={tr("Start time")} />
               </div>
               {p.time && p.kind !== 'change' && (
-                <label className="flex items-center gap-2 text-sm"><span className="w-10 text-muted">Ends</span>
-                  <input type="time" className="input flex-1" value={p.end_time ?? plus(p.time, p.duration_min)} aria-label="End time"
+                <label className="flex items-center gap-2 text-sm"><span className="w-10 text-muted">{tr("Ends")}</span>
+                  <input type="time" className="input flex-1" value={p.end_time ?? plus(p.time, p.duration_min)} aria-label={tr("End time")}
                     onChange={(e) => e.target.value && setP({ ...p, end_time: e.target.value, duration_min: Math.min(span(p.time!, e.target.value), 720) })} />
                 </label>
               )}
               {p.kind === 'change' ? null : p.kind === 'task' ? (
-                <select className="input" value={p.who} onChange={(e) => setP({ ...p, who: e.target.value })} aria-label="Who">
-                  <option value="me">I’ll do it</option><option value="open">Anyone can take it</option>
-                  <option value="everyone">Ask everyone</option><option value="available">Ask whoever’s free</option>
-                  {people.map((m) => <option key={m.id} value={m.id}>Ask {m.display_name}</option>)}
+                <select className="input" value={p.who} onChange={(e) => setP({ ...p, who: e.target.value })} aria-label={tr("Who")}>
+                  <option value="me">{tr("I’ll do it")}</option><option value="open">{tr("Anyone can take it")}</option>
+                  <option value="everyone">{tr("Ask everyone")}</option><option value="available">{tr("Ask whoever’s free")}</option>
+                  {people.map((m) => <option key={m.id} value={m.id}>{tr("Ask")} {m.display_name}</option>)}
                 </select>
               ) : (
-                <select className="input" value={p.who === 'me' ? 'me' : 'open'} onChange={(e) => setP({ ...p, who: e.target.value })} aria-label="Whose calendar">
-                  <option value="open">Family calendar</option><option value="me">My calendar</option>
+                <select className="input" value={p.who === 'me' ? 'me' : 'open'} onChange={(e) => setP({ ...p, who: e.target.value })} aria-label={tr("Whose calendar")}>
+                  <option value="open">{tr("Family calendar")}</option><option value="me">{tr("My calendar")}</option>
                 </select>
               )}
             </div>
@@ -394,12 +396,12 @@ function ProposalCard({ p: initial, doneId, declined, onDecline, register, onDon
                 <div className="text-sm text-muted">
                   <span className="line-through">{p.target.all_day ? fmtWhen(p.target.old_starts_at, tz).replace(/,?\s*\d{1,2}:\d{2}\s*[AP]M/i, '') : fmtWhen(p.target.old_starts_at, tz)}</span>
                   <ArrowRight className="mx-1 inline h-3.5 w-3.5" /><b className="font-semibold text-ink">{p.target.all_day ? when.replace(/ · all day$/, '') : when}</b>
-                  <div>Move {p.target.type === 'task' ? 'task' : 'event'}</div>
+                  <div>{tr("Move")} {p.target.type === 'task' ? 'task' : 'event'}</div>
                 </div>
               ) : (
                 <>
                   <div className="text-sm text-muted">{when}{p.location ? ` · ${p.location}` : ''}</div>
-                  <div className="text-sm text-muted">{p.kind === 'task' ? 'Task' : 'Event'} · {whoLabel}</div>
+                  <div className="text-sm text-muted">{p.kind === 'task' ? tr("Task") : tr("Event")} · {whoLabel}</div>
                 </>
               )}
             </>
@@ -407,9 +409,9 @@ function ProposalCard({ p: initial, doneId, declined, onDecline, register, onDon
         </div>
       </div>
       {doneId ? (
-        <Link to={doneId} className="mt-3 inline-flex items-center gap-1.5 text-sm font-semibold"><Check className="h-4 w-4" />{p.kind === 'change' ? 'Moved' : 'Added'} · Open</Link>
+        <Link to={doneId} className="mt-3 inline-flex items-center gap-1.5 text-sm font-semibold"><Check className="h-4 w-4" />{p.kind === 'change' ? tr("Moved") : tr("Added")} {tr("· Open")}</Link>
       ) : declined ? (
-        <div className="mt-3 flex items-center gap-3 text-sm text-muted">Declined<button className="font-semibold text-accent" onClick={() => onDecline(false)}>Undo</button></div>
+        <div className="mt-3 flex items-center gap-3 text-sm text-muted">{tr("Declined")}<button className="font-semibold text-accent" onClick={() => onDecline(false)}>{tr("Undo")}</button></div>
       ) : (
         <AcceptBar busy={busy} disabled={!p.title.trim() || !p.date} editing={edit}
           onAccept={() => approve().catch(() => {})} onAdjust={() => setEdit(!edit)} onDecline={() => { setEdit(false); onDecline(true) }} />
@@ -451,17 +453,17 @@ function ImportReview({ turn, onSaved, onDecline }: { turn: Turn; onSaved: (n: n
       ;['blocks', 'schedules', 'busy', 'suggest', 'available-now'].forEach((k) => qc.invalidateQueries({ queryKey: [k] }))
       setSaved(n)
       onSaved(n)
-      toast.success(`Added ${n} to your schedule`)
+      toast.success(tr("Added {n} to your schedule", { n: n }))
     } catch (e) { toast.error(errorMessage(e)) } finally { setSaving(false) }
   }
 
   const isPlan = turn.mode === 'plan', isClasses = turn.mode === 'classes'
   return (
     <div className="card space-y-3 py-4" data-testid="import-review">
-      <p className="font-semibold">{isPlan ? 'Suggested focus blocks' : isClasses ? 'Your classes' : 'Your schedule'}</p>
+      <p className="font-semibold">{isPlan ? tr("Suggested focus blocks") : isClasses ? tr("Your classes") : tr("Your schedule")}</p>
       {!isPlan && !isClasses && (
-        <label className="block"><span className="label">For which day?</span>
-          <input type="date" className="input" value={date} disabled={saved !== null || declined} onChange={(e) => e.target.value && setDate(e.target.value)} aria-label="For which day" />
+        <label className="block"><span className="label">{tr("For which day?")}</span>
+          <input type="date" className="input" value={date} disabled={saved !== null || declined} onChange={(e) => e.target.value && setDate(e.target.value)} aria-label={tr("For which day")} />
         </label>
       )}
       <ul className="space-y-2">
@@ -470,37 +472,37 @@ function ImportReview({ turn, onSaved, onDecline }: { turn: Turn; onSaved: (n: n
           return (
             <li key={k} className={clsx('rounded-2xl bg-soft p-3', !it.on && 'opacity-50')}>
               <div className="flex items-center gap-2">
-                {adjust && <input type="checkbox" checked={it.on} onChange={(e) => set(k, { on: e.target.checked })} aria-label={`Include ${it.title}`} className="h-5 w-5 accent-[var(--accent)]" />}
-                {adjust ? <input className="input !min-h-9 min-w-0 flex-1 !rounded-xl !px-2.5 !py-1 font-semibold" value={it.title} maxLength={120} onChange={(e) => set(k, { title: e.target.value })} aria-label="Title" />
+                {adjust && <input type="checkbox" checked={it.on} onChange={(e) => set(k, { on: e.target.checked })} aria-label={tr("Include {it}", { it: it.title })} className="h-5 w-5 accent-[var(--accent)]" />}
+                {adjust ? <input className="input !min-h-9 min-w-0 flex-1 !rounded-xl !px-2.5 !py-1 font-semibold" value={it.title} maxLength={120} onChange={(e) => set(k, { title: e.target.value })} aria-label={tr("Title")} />
                   : <span className={clsx('min-w-0 flex-1 font-semibold', (!it.on || declined) && 'line-through')}>{it.title}</span>}
               </div>
               {adjust ? <div className="mt-2 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 pl-7 text-sm">
-                <input type="time" className="input !min-h-9 min-w-0 !rounded-xl !px-1.5 !py-1 !text-[13px] tabular-nums" value={toHHMM(it.time)} onChange={(e) => set(k, { time: e.target.value })} aria-label={`${it.title} start`} />
-                <span className="text-muted">to</span>
-                <input type="time" className="input !min-h-9 min-w-0 !rounded-xl !px-1.5 !py-1 !text-[13px] tabular-nums" value={toHHMM(it.end_time)} onChange={(e) => set(k, { end_time: e.target.value })} aria-label={`${it.title} end`} />
+                <input type="time" className="input !min-h-9 min-w-0 !rounded-xl !px-1.5 !py-1 !text-[13px] tabular-nums" value={toHHMM(it.time)} onChange={(e) => set(k, { time: e.target.value })} aria-label={tr("{it} start", { it: it.title })} />
+                <span className="text-muted">{tr("to")}</span>
+                <input type="time" className="input !min-h-9 min-w-0 !rounded-xl !px-1.5 !py-1 !text-[13px] tabular-nums" value={toHHMM(it.end_time)} onChange={(e) => set(k, { end_time: e.target.value })} aria-label={tr("{it} end", { it: it.title })} />
               </div> : <p className="mt-0.5 text-sm">{timeLabel(toHHMM(it.time))} – {timeLabel(toHHMM(it.end_time))}</p>}
               <p className={clsx('mt-1 text-xs text-muted', adjust && 'pl-7')}>
                 {weekly
                   ? `Weekly · ${it.repeat_days!.map((d) => DAY_NAMES[d]).join(', ')}${it.from ? ` · from ${format(parseISO(it.from), 'MMM d')}` : ''}${it.until ? ` · until ${format(parseISO(it.until), 'MMM d')}` : ''}`
-                  : `One time · ${isPlan || !it.date || it.date === turn.forDate ? dayName(date, tz) : dayName(it.date, tz)}`}
+                  : tr("One time · {tz}", { tz: isPlan || !it.date || it.date === turn.forDate ? dayName(date, tz) : dayName(it.date, tz) })}
               </p>
               {isPlan && saved !== null && it.on && /focus/i.test(it.title) && (
-                <Link to="/focus" className="mt-2 inline-flex items-center gap-1.5 text-sm font-semibold text-accent"><Timer className="h-4 w-4" />Start focus</Link>
+                <Link to="/focus" className="mt-2 inline-flex items-center gap-1.5 text-sm font-semibold text-accent"><Timer className="h-4 w-4" />{tr("Start focus")}</Link>
               )}
             </li>
           )
         })}
       </ul>
-      {!isPlan && !isClasses && saved === null && !declined && <Toggle checked={replace} onChange={setReplace} label={`Clear my other busy times ${dayName(date, tz) === 'today' || dayName(date, tz) === 'tomorrow' ? dayName(date, tz) : 'that day'} first`} description="Only one-time busy times on that day. Weekly schedules stay." />}
+      {!isPlan && !isClasses && saved === null && !declined && <Toggle checked={replace} onChange={setReplace} label={tr("Clear my other busy times {tz} first", { tz: dayName(date, tz) === 'today' || dayName(date, tz) === 'tomorrow' ? dayName(date, tz) : tr("that day") })} description={tr("Only one-time busy times on that day. Weekly schedules stay.")} />}
       {saved !== null ? (
-        <Link to="/schedule" className="inline-flex items-center gap-1.5 text-sm font-semibold"><Check className="h-4 w-4" />Added {saved} · See my schedule</Link>
+        <Link to="/schedule" className="inline-flex items-center gap-1.5 text-sm font-semibold"><Check className="h-4 w-4" />{tr("Added")} {saved} {tr("· See my schedule")}</Link>
       ) : declined ? (
-        <div className="flex items-center gap-3 text-sm text-muted">Declined<button className="font-semibold text-accent" onClick={() => onDecline(false)}>Undo</button></div>
+        <div className="flex items-center gap-3 text-sm text-muted">{tr("Declined")}<button className="font-semibold text-accent" onClick={() => onDecline(false)}>{tr("Undo")}</button></div>
       ) : (
-        <AcceptBar busy={saving} disabled={!chosen.length} editing={adjust} acceptLabel={chosen.length > 1 ? `Accept ${chosen.length}` : 'Accept'}
+        <AcceptBar busy={saving} disabled={!chosen.length} editing={adjust} acceptLabel={chosen.length > 1 ? tr("Accept {chosen}", { chosen: chosen.length }) : tr("Accept")}
           onAccept={save} onAdjust={() => setAdjust(!adjust)} onDecline={() => { setAdjust(false); onDecline(true) }} />
       )}
-      <p className="text-xs text-muted">Your family sees these as busy times. Nothing is saved until you tap Accept.</p>
+      <p className="text-xs text-muted">{tr("Your family sees these as busy times. Nothing is saved until you tap Accept.")}</p>
     </div>
   )
 }
@@ -510,11 +512,11 @@ function AcceptBar({ busy, disabled, editing, onAccept, onAdjust, onDecline, acc
   { busy?: boolean; disabled?: boolean; editing: boolean; onAccept: () => void; onAdjust: () => void; onDecline: () => void; acceptLabel?: string }) {
   return (
     <div className="mt-3 border-t border-line pt-3">
-      <p className="mb-2 text-sm font-medium">{editing ? 'Change anything above, then accept.' : 'Is this correct?'}</p>
+      <p className="mb-2 text-sm font-medium">{editing ? tr("Change anything above, then accept.") : tr("Is this correct?")}</p>
       <div className="grid grid-cols-[1.3fr_1fr_1fr] gap-2">
         <Button size="sm" onClick={onAccept} loading={busy} disabled={disabled}><Check className="h-4 w-4" />{acceptLabel}</Button>
-        <Button size="sm" variant="secondary" onClick={onAdjust} aria-pressed={editing}><Pencil className="h-3.5 w-3.5" />{editing ? 'Done' : 'Adjust'}</Button>
-        <Button size="sm" variant="ghost" onClick={onDecline}><X className="h-4 w-4" />Decline</Button>
+        <Button size="sm" variant="secondary" onClick={onAdjust} aria-pressed={editing}><Pencil className="h-3.5 w-3.5" />{editing ? tr("Done") : tr("Adjust")}</Button>
+        <Button size="sm" variant="ghost" onClick={onDecline}><X className="h-4 w-4" />{tr("Decline")}</Button>
       </div>
     </div>
   )

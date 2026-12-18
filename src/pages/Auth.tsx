@@ -3,6 +3,7 @@ import { toast } from 'sonner'
 import { supabase } from '../lib/supabase'
 import { errorMessage } from '../lib/errors'
 import { Button, Field, ThemePicker } from '../components/ui'
+import { tr } from '../lib/i18n'
 
 export default function AuthPage({ inviteMode }: { inviteMode?: boolean }) {
   const [mode, setMode] = useState<'signin' | 'signup' | 'magic'>(inviteMode ? 'signup' : 'signin')
@@ -38,42 +39,42 @@ export default function AuthPage({ inviteMode }: { inviteMode?: boolean }) {
     }
   }
 
-  const title = inviteMode ? 'You’ve been invited' : mode === 'signup' ? 'Create your account' : mode === 'magic' ? 'Sign in with a link' : 'Keep your family in sync.'
+  const title = inviteMode ? tr("You’ve been invited") : mode === 'signup' ? tr("Create your account") : mode === 'magic' ? tr("Sign in with a link") : tr("Keep your family in sync.")
   return (
     <div className="safe-top mx-auto flex min-h-dvh max-w-md flex-col px-6 pb-8">
       <div className="flex items-center justify-center gap-2.5 pt-10">
         <img src="/icon.svg" alt="" className="h-9 w-9" />
-        <span className="text-xl font-semibold tracking-tight">HOMEBASE</span>
+        <span className="text-xl font-semibold tracking-tight">{tr("HOMEBASE")}</span>
       </div>
       <div className="flex flex-1 flex-col justify-center py-8">
         <h1 className="mb-8 text-center font-display text-[36px] font-normal leading-[1.15]">{title}</h1>
         {sent ? (
           <div className="text-center">
             <p className="text-[17px]">{sent}</p>
-            <Button variant="secondary" size="lg" className="mt-6 w-full" onClick={() => setSent(null)}>Back</Button>
+            <Button variant="secondary" size="lg" className="mt-6 w-full" onClick={() => setSent(null)}>{tr("Back")}</Button>
           </div>
         ) : (
           <form onSubmit={submit}>
             {mode === 'signup' && (
-              <Field label="Your name"><input className="input" value={name} onChange={(e) => setName(e.target.value)} required autoComplete="given-name" /></Field>
+              <Field label={tr("Your name")}><input className="input" value={name} onChange={(e) => setName(e.target.value)} required autoComplete="given-name" /></Field>
             )}
-            <Field label="Email"><input className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="email" placeholder="you@example.com" /></Field>
+            <Field label={tr("Email")}><input className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="email" placeholder={tr("you@example.com")} /></Field>
             {mode !== 'magic' && (
-              <Field label="Password" hint={mode === 'signup' ? 'At least 8 characters.' : undefined}>
+              <Field label={tr("Password")} hint={mode === 'signup' ? tr("At least 8 characters.") : undefined}>
                 <input className="input" type="password" value={password} minLength={mode === 'signup' ? 8 : undefined}
                   onChange={(e) => setPassword(e.target.value)} required autoComplete={mode === 'signup' ? 'new-password' : 'current-password'} />
               </Field>
             )}
             <Button type="submit" size="lg" className="mt-2 w-full" loading={busy}>
-              {mode === 'signin' ? 'Sign in' : mode === 'signup' ? 'Create account' : 'Email me a link'}
+              {mode === 'signin' ? tr("Sign in") : mode === 'signup' ? tr("Create account") : tr("Email me a link")}
             </Button>
           </form>
         )}
       </div>
       <p className="text-center text-[15px] text-muted">
         {mode === 'signin'
-          ? <>No account? <button type="button" className="font-medium text-ink" onClick={() => setMode('signup')}>Create one</button></>
-          : <>Already have an account? <button type="button" className="font-medium text-ink" onClick={() => setMode('signin')}>Sign in</button></>}
+          ? <>{tr("No account?")} <button type="button" className="font-medium text-ink" onClick={() => setMode('signup')}>{tr("Create one")}</button></>
+          : <>{tr("Already have an account?")} <button type="button" className="font-medium text-ink" onClick={() => setMode('signin')}>{tr("Sign in")}</button></>}
       </p>
       <div className="mx-auto mt-5 w-56"><ThemePicker /></div>
     </div>

@@ -1,5 +1,5 @@
 import clsx from 'clsx'
-import { format } from 'date-fns'
+import { format } from '../lib/dates'
 import { Bell, Briefcase, ChevronRight, MessageCircle, Sparkles, Timer } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
@@ -18,6 +18,7 @@ import { Repeat } from 'lucide-react'
 import { countdown } from '../lib/potty'
 import { dayBounds, fmtTime, inTz, nowIn, relative } from '../lib/time'
 import { inScope, SCOPE_OPTIONS, useScope, type ScopeItem } from '../lib/scope'
+import { tr } from '../lib/i18n'
 
 const isSameDayTz = (iso: string, tz: string) => format(inTz(iso, tz), 'yyyy-MM-dd') === format(nowIn(tz), 'yyyy-MM-dd')
 
@@ -89,29 +90,29 @@ export default function HomePage() {
       <div className="flex items-center justify-between pb-2 pt-4">
         <div className="min-w-0">
           <p className="text-[15px] text-muted">{format(today, 'EEEE, MMM d')}</p>
-          <h1 className="font-display truncate text-[36px] font-normal leading-tight">Hi, <em>{firstName}</em></h1>
+          <h1 className="font-display truncate text-[36px] font-normal leading-tight">{tr("Hi,")} <em>{firstName}</em></h1>
         </div>
         <div className="flex items-center gap-2">
-          <IconButton to="/chat" label={`Chat${chatUnread ? `, ${chatUnread} unread` : ''}`}>
+          <IconButton to="/chat" label={`${tr("Chat")}${chatUnread ? `, ${chatUnread} unread` : ''}`}>
             <MessageCircle />{chatUnread > 0 && <span className="absolute -right-0.5 -top-0.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-danger px-1 text-[11px] font-bold text-white ring-2 ring-canvas">{chatUnread > 9 ? '9+' : chatUnread}</span>}
           </IconButton>
-          <IconButton to="/notifications" label={`Notifications${unread ? `, ${unread} unread` : ''}`}>
+          <IconButton to="/notifications" label={`${tr("Notifications")}${unread ? `, ${unread} unread` : ''}`}>
             <Bell />{unread > 0 && <span className="absolute right-2.5 top-2.5 h-2 w-2 rounded-full bg-danger ring-2 ring-canvas" />}
           </IconButton>
-          <Link to="/settings" aria-label="Settings"><Avatar member={me} size={44} /></Link>
+          <Link to="/settings" aria-label={tr("Settings")}><Avatar member={me} size={44} /></Link>
         </div>
       </div>
-      {household.is_demo && <Badge tone="violet" className="mb-1">Demo data</Badge>}
+      {household.is_demo && <Badge tone="violet" className="mb-1">{tr("Demo data")}</Badge>}
 
       {/* hero */}
       <div className="hero mt-4 rounded-[28px] p-6 text-accent-fg">
-        <p className="text-sm opacity-75">Today</p>
+        <p className="text-sm opacity-75">{tr("Today")}</p>
         <p className="font-display mt-1 text-[28px] leading-tight">
-          {problems === 0 ? 'Everything’s covered' : `${problems} thing${problems === 1 ? '' : 's'} need${problems === 1 ? 's' : ''} you`}
+          {problems === 0 ? tr("Everything’s covered") : tr(problems === 1 ? '{n} thing needs you' : '{n} things need you', { n: problems })}
         </p>
         <p className="mt-2 text-sm opacity-75">
-          {todayTasks.length === 0 && timeline.length === 0 ? 'Nothing scheduled yet. Tap + to add something.'
-            : `${todayTasks.length} task${todayTasks.length === 1 ? '' : 's'} · ${timeline.length - todayTasks.length} on the calendar`}
+          {todayTasks.length === 0 && timeline.length === 0 ? tr("Nothing scheduled yet. Tap + to add something.")
+            : tr(todayTasks.length === 1 ? '{n} task · {c} on the calendar' : '{n} tasks · {c} on the calendar', { n: todayTasks.length, c: timeline.length - todayTasks.length })}
         </p>
       </div>
 
@@ -119,21 +120,21 @@ export default function HomePage() {
         <Link to="/focus" className="card mt-3 flex items-center gap-3 !py-4" data-testid="home-focus">
           <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-accent text-accent-fg"><Timer className="h-5 w-5" /></span>
           <span className="min-w-0 flex-1">
-            <span className="block font-semibold">Focusing{myFocus.label ? ` · ${myFocus.label}` : ''}</span>
-            <span className="block text-sm text-muted">{myFocus.paused_at ? 'Paused' : myFocus.planned_end ? `until ${fmtTime(myFocus.planned_end, tz)}` : `since ${fmtTime(myFocus.started_at, tz)}`} · notifications held</span>
+            <span className="block font-semibold">{tr("Focusing")}{myFocus.label ? ` · ${myFocus.label}` : ''}</span>
+            <span className="block text-sm text-muted">{myFocus.paused_at ? tr("Paused") : myFocus.planned_end ? tr("until {tz}", { tz: fmtTime(myFocus.planned_end, tz) }) : tr("since {tz}", { tz: fmtTime(myFocus.started_at, tz) })} {tr("· notifications held")}</span>
           </span>
           <ChevronRight className="h-5 w-5 text-muted" />
         </Link>
       ) : (
         <Link to="/focus" className="glass mt-3 flex items-center gap-3 rounded-full px-4 py-2.5 text-[15px] text-muted">
-          <Timer className="h-4.5 w-4.5 text-accent" />Start a focus session
+          <Timer className="h-4.5 w-4.5 text-accent" />{tr("Start a focus session")}
         </Link>
       )}
       {othersFocus.length > 0 && (
         <div className="mt-2 space-y-1 px-2 text-sm text-muted" data-testid="others-focus">
           {othersFocus.map((f) => (
             <p key={f.id} className="flex items-center gap-2"><Avatar member={memberById(f.member_id)} size={20} />
-              <span><b className="font-semibold text-ink">{memberById(f.member_id)?.display_name ?? 'Someone'}</b> · Focusing{f.planned_end && !f.paused_at ? ` until ${fmtTime(f.planned_end, tz)}` : ''}</span></p>
+              <span><b className="font-semibold text-ink">{memberById(f.member_id)?.display_name ?? tr("Someone")}</b> {tr("· Focusing")}{f.planned_end && !f.paused_at ? tr(" until {tz}", { tz: fmtTime(f.planned_end, tz) }) : ''}</span></p>
           ))}
         </div>
       )}
@@ -142,8 +143,8 @@ export default function HomePage() {
         <Link to="/schedule" className="glass mt-3 flex items-center gap-3 rounded-[22px] px-4 py-3">
           <Briefcase className="h-5 w-5 shrink-0" />
           <span className="min-w-0 flex-1 truncate text-[15px]">
-            <span className="font-semibold">{shift.now ? `At ${shift.schedule.title.toLowerCase()}` : `Next: ${shift.schedule.title}`}</span>
-            <span className="text-muted"> · {shift.now ? `until ${fmtTime(shift.end, tz)}` : `${isSameDayTz(shift.start, tz) ? 'today' : format(inTz(shift.start, tz), 'EEE')} ${shiftTimes(shift.schedule)}`}</span>
+            <span className="font-semibold">{shift.now ? `At ${shift.schedule.title.toLowerCase()}` : tr("Next: {schedule}", { schedule: shift.schedule.title })}</span>
+            <span className="text-muted"> · {shift.now ? tr("until {tz}", { tz: fmtTime(shift.end, tz) }) : `${isSameDayTz(shift.start, tz) ? 'today' : format(inTz(shift.start, tz), 'EEE')} ${shiftTimes(shift.schedule)}`}</span>
           </span>
           <ChevronRight className="h-4 w-4 text-muted" />
         </Link>
@@ -152,14 +153,14 @@ export default function HomePage() {
       <AskPopup />
       {(needsYou.length > 0 || myRoutineAsks.length > 0) && (
         <>
-          <SectionTitle action={needsYou.length > 3 && <Link to="/tasks">See all</Link>}>Needs you</SectionTitle>
+          <SectionTitle action={needsYou.length > 3 && <Link to="/tasks">{tr("See all")}</Link>}>{tr("Needs you")}</SectionTitle>
           <div className="space-y-2.5">
             {myRoutineAsks.map(({ r, s: x }) => (
               <Link key={r.id} to={`/routines/${x!.id}`} className="glass flex items-center gap-3.5 rounded-[24px] p-3.5 pr-4">
                 <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-accent text-accent-fg"><Repeat className="h-5 w-5" /></span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-medium">{x!.title}</span>
-                  <span className="block truncate text-[13px] text-muted">{memberById(r.requested_by_member_id)?.display_name ?? 'Someone'} asked you to be responsible · {routineLabel(x!)}</span>
+                  <span className="block truncate text-[13px] text-muted">{memberById(r.requested_by_member_id)?.display_name ?? tr("Someone")} {tr("asked you to be responsible ·")} {routineLabel(x!)}</span>
                 </span>
                 <ChevronRight className="h-4 w-4 text-muted" />
               </Link>
@@ -173,29 +174,29 @@ export default function HomePage() {
 
       {pet && (
         <>
-          <SectionTitle action={<Link to="/dog">Details</Link>}>{pet.name}</SectionTitle>
+          <SectionTitle action={<Link to="/dog">{tr("Details")}</Link>}>{pet.name}</SectionTitle>
           <div className={clsx('card flex items-center gap-4', st?.is_overdue && 'ring-2 ring-danger/50')}>
             <div className="min-w-0 flex-1">
-              <p className="text-sm text-muted">{c.overdue ? 'Potty break' : 'Next potty in'}</p>
+              <p className="text-sm text-muted">{c.overdue ? tr("Potty break") : tr("Next potty in")}</p>
               <p className={clsx('text-[24px] font-semibold leading-tight tracking-tight tabular-nums', c.overdue && 'text-danger')}>
-                {st?.next_reminder_at ? c.label : 'No breaks yet'}
+                {st?.next_reminder_at ? c.label : tr("No breaks yet")}
               </p>
-              {st?.last_success_at && <p className="text-[13px] text-muted">Last went {relative(st.last_success_at, now)}</p>}
+              {st?.last_success_at && <p className="text-[13px] text-muted">{tr("Last went")} {relative(st.last_success_at, now)}</p>}
             </div>
-            <Button onClick={() => setPotty(true)}>Log potty</Button>
+            <Button onClick={() => setPotty(true)}>{tr("Log potty")}</Button>
           </div>
         </>
       )}
 
       <Link to="/ai" className="glass mt-6 flex items-center gap-3 rounded-full py-2.5 pl-3 pr-4 active:scale-[.99]">
         <span className="flex h-8 w-8 items-center justify-center rounded-full bg-accent text-accent-fg"><Sparkles className="h-4 w-4" /></span>
-        <span className="flex-1 text-[15px] text-muted">Ask AI — “what’s happening tomorrow?”</span>
+        <span className="flex-1 text-[15px] text-muted">{tr("Ask AI — “what’s happening tomorrow?”")}</span>
       </Link>
 
-      <SectionTitle action={<Link to="/calendar">Calendar</Link>}>Coming up</SectionTitle>
+      <SectionTitle action={<Link to="/calendar">{tr("Calendar")}</Link>}>{tr("Coming up")}</SectionTitle>
       <div className="mb-3" data-testid="home-scope"><Segmented value={scope} onChange={setScope} options={SCOPE_OPTIONS} /></div>
       {upcoming.length === 0 ? (
-        <div className="card"><Empty title={scope === 'mine' ? 'Nothing else on your schedule today' : scope === 'family' ? 'No more family plans or routines today' : 'Nothing else today'}>Tap + to add a task or event.</Empty></div>
+        <div className="card"><Empty title={scope === 'mine' ? tr("Nothing else on your schedule today") : scope === 'family' ? tr("No more family plans or routines today") : tr("Nothing else today")}>{tr("Tap + to add a task or event.")}</Empty></div>
       ) : (
         <List>
           {upcoming.map((i) => {
@@ -206,7 +207,7 @@ export default function HomePage() {
                 <div className="min-w-0 flex-1">
                   <div className="truncate font-medium">{i.title}</div>
                   <div className="truncate text-sm text-muted">
-                    {i.allDay ? 'All day' : fmtTime(i.at, tz)}{m ? ` · ${m.display_name}` : i.open ? ' · needs someone' : ''}
+                    {i.allDay ? tr("All day") : fmtTime(i.at, tz)}{m ? ` · ${m.display_name}` : i.open ? ` · ${tr('needs someone')}` : ''}
                   </div>
                 </div>
                 {i.link && <ChevronRight className="h-4 w-4 text-muted" />}
@@ -217,16 +218,16 @@ export default function HomePage() {
         </List>
       )}
 
-      <SectionTitle action={<Link to="/chat" className="inline-flex items-center gap-1.5">{chatUnread > 0 && <span className="h-2 w-2 rounded-full bg-danger" />}See all</Link>}>Chat</SectionTitle>
+      <SectionTitle action={<Link to="/chat" className="inline-flex items-center gap-1.5">{chatUnread > 0 && <span className="h-2 w-2 rounded-full bg-danger" />}{tr("See all")}</Link>}>{tr("Chat")}</SectionTitle>
       {(chats.data ?? []).length === 0 ? (
-        <div className="card"><Empty title="No chats yet">Invite family from Settings → Family to chat here.</Empty></div>
+        <div className="card"><Empty title={tr("No chats yet")}>{tr("Invite family from Settings → Family to chat here.")}</Empty></div>
       ) : (
         <List>{(chats.data ?? []).slice(0, 3).map((c) => <ChatRow key={c.thread_id} c={c} dot />)}</List>
       )}
 
       {pet && (
-        <Sheet open={potty} onClose={() => setPotty(false)} title={`${pet.name} went outside`}>
-          <p className="mb-4 text-sm text-muted">Tap what happened. The next reminder counts from now.</p>
+        <Sheet open={potty} onClose={() => setPotty(false)} title={tr("{pet} went outside", { pet: pet.name })}>
+          <p className="mb-4 text-sm text-muted">{tr("Tap what happened. The next reminder counts from now.")}</p>
           <PottyButtons pet={pet} big onDone={() => setPotty(false)} />
         </Sheet>
       )}

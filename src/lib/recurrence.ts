@@ -1,5 +1,6 @@
 import { TZDate } from '@date-fns/tz'
-import { addDays, differenceInCalendarDays, format, startOfWeek } from 'date-fns'
+import { addDays, differenceInCalendarDays, startOfWeek } from 'date-fns'
+import { format } from './dates'
 import type { Task } from './types'
 
 export type Occurrence = { key: string; task: Task; at: string }

@@ -11,6 +11,7 @@ import { DAY_NAMES, timeLabel } from '../lib/time'
 import type { Member, Task, TaskSeries } from '../lib/types'
 import { Avatar, Button, Chip, Field, Segmented, Sheet } from './ui'
 import { AskWhoPicker, type AskWho } from './tasks'
+import { tr } from '../lib/i18n'
 
 export const SERIES_KEYS = ['tasks', 'task', 'requests', 'activity', 'series', 'series-requests', 'busy', 'suggest']
 const ORDER = [0, 1, 2, 3, 4, 5, 6] // Sunday first
@@ -34,7 +35,7 @@ export function ownerForDay(s: TaskSeries, dow: number): string | null {
 
 export function daysLabel(days: number[]) {
   const sorted = ORDER.filter((d) => days.includes(d))
-  if (sorted.length === 1) return `${DAY_NAMES[sorted[0]]}days`
+  if (sorted.length === 1) return tr('Every {d}', { d: DAY_NAMES[sorted[0]] })
   // collapse runs like Tue–Fri
   const parts: string[] = []
   let i = 0
@@ -88,7 +89,7 @@ export function PersonPicker({ value, onChange, exclude = [], anyone }: {
       {anyone && (
         <button type="button" className={row(value === null)} onClick={() => onChange(null)}>
           <span className={clsx('flex h-8 w-8 items-center justify-center rounded-full', value === null ? 'bg-accent-fg/20' : 'bg-soft text-ink')}><Users className="h-4 w-4" /></span>
-          <span className="flex-1"><span className="block font-medium">Anyone</span><span className={clsx('block text-sm', value === null ? 'opacity-70' : 'text-muted')}>First yes takes it</span></span>
+          <span className="flex-1"><span className="block font-medium">{tr("Anyone")}</span><span className={clsx('block text-sm', value === null ? 'opacity-70' : 'text-muted')}>{tr("First yes takes it")}</span></span>
         </button>
       )}
       {people.map((m) => (
@@ -97,7 +98,7 @@ export function PersonPicker({ value, onChange, exclude = [], anyone }: {
           <span className="flex-1 font-medium">{m.display_name}</span>
         </button>
       ))}
-      {people.length === 0 && !anyone && <p className="p-4 text-sm text-muted">Nobody else has a login yet. Invite them from Settings → Family.</p>}
+      {people.length === 0 && !anyone && <p className="p-4 text-sm text-muted">{tr("Nobody else has a login yet. Invite them from Settings → Family.")}</p>}
     </div>
   )
 }
@@ -108,7 +109,7 @@ function DaysScope({ series, all, setAll, days, setDays, mineOnly }: { series: T
   return (
     <div className="mb-4">
       <Segmented value={all ? 'all' : 'some'} onChange={(v) => setAll(v === 'all')}
-        options={[{ value: 'all', label: 'Every day' }, { value: 'some', label: 'Some days' }]} />
+        options={[{ value: 'all', label: tr("Every day") }, { value: 'some', label: tr("Some days") }]} />
       {!all && <div className="mt-3"><WeekdayPicker series={series} value={days} onChange={setDays}
         disabled={mineOnly ? scheduleDays(series).filter((d) => !mineOnly.includes(d)) : []} /></div>}
     </div>
@@ -135,19 +136,19 @@ export function HandoverSheet({ open, onClose, series, title = 'Ask for a change
     try {
       must(await supabase.rpc('request_series_owner', { p_series: series.id, p_member: member, p_message: msg || null, p_days: useAll ? null : days }))
       SERIES_KEYS.forEach((k) => qc.invalidateQueries({ queryKey: [k] }))
-      toast.success(series.owner_status === 'accepted' || !useAll ? 'Asked — nothing changes until they accept' : 'Request sent')
+      toast.success(series.owner_status === 'accepted' || !useAll ? tr("Asked — nothing changes until they accept") : tr("Request sent"))
       setMember(undefined); setMsg(''); setDays([]); setAll(true); onClose()
     } catch (e) { toast.error(errorMessage(e)) } finally { setBusy(false) }
   }
   return (
-    <Sheet open={open} onClose={onClose} title={title} footer={<Button className="w-full" size="lg" onClick={send} loading={busy} disabled={!member || (!useAll && !days.length)}>Send request</Button>}>
+    <Sheet open={open} onClose={onClose} title={title} footer={<Button className="w-full" size="lg" onClick={send} loading={busy} disabled={!member || (!useAll && !days.length)}>{tr("Send request")}</Button>}>
       {someOnly ? (
-        <div className="mb-4"><p className="mb-2 px-1 text-sm text-muted">Which of your days?</p>
+        <div className="mb-4"><p className="mb-2 px-1 text-sm text-muted">{tr("Which of your days?")}</p>
           <WeekdayPicker series={series} value={days} onChange={setDays} disabled={scheduleDays(series).filter((d) => !myDays.includes(d))} /></div>
       ) : <DaysScope series={series} all={all} setAll={setAll} days={days} setDays={setDays} />}
-      <p className="mb-3 px-1 text-sm text-muted">{useAll ? 'Who should be responsible from now on? They get one request to accept.' : `Who should do ${days.length ? daysLabel(days) : 'those days'} from now on? They accept once.`}</p>
+      <p className="mb-3 px-1 text-sm text-muted">{useAll ? tr("Who should be responsible from now on? They get one request to accept.") : tr("Who should do {days} from now on? They accept once.", { days: days.length ? daysLabel(days) : tr("those days") })}</p>
       <PersonPicker value={member} onChange={setMember} exclude={[useAll && series.owner_status === 'accepted' ? series.owner_member_id : null]} />
-      <div className="mt-4"><Field label="Message (optional)"><input className="input" placeholder="My hours changed" value={msg} onChange={(e) => setMsg(e.target.value)} /></Field></div>
+      <div className="mt-4"><Field label={tr("Message (optional)")}><input className="input" placeholder={tr("My hours changed")} value={msg} onChange={(e) => setMsg(e.target.value)} /></Field></div>
     </Sheet>
   )
 }
@@ -164,13 +165,13 @@ export function TakeDaysSheet({ open, onClose, series }: { open: boolean; onClos
     try {
       must(await supabase.rpc('take_weekdays', { p_series: series.id, p_days: days }))
       SERIES_KEYS.forEach((k) => qc.invalidateQueries({ queryKey: [k] }))
-      toast.success(`${daysLabel(days)} ${days.length === 1 ? 'is' : 'are'} yours — everyone’s been told`)
+      toast.success(tr("{days} {v} yours — everyone’s been told", { days: daysLabel(days), v: days.length === 1 ? 'is' : 'are' }))
       setDays([]); onClose()
     } catch (e) { toast.error(errorMessage(e)) } finally { setBusy(false) }
   }
   return (
-    <Sheet open={open} onClose={onClose} title="Which days will you do?" footer={<Button className="w-full" size="lg" onClick={save} loading={busy} disabled={!days.length}>{days.length ? `I’ll do ${daysLabel(days)}` : 'Pick days'}</Button>}>
-      <p className="mb-3 px-1 text-sm text-muted">Every week from now on. The person who had those days is told; the rest stay theirs.</p>
+    <Sheet open={open} onClose={onClose} title={tr("Which days will you do?")} footer={<Button className="w-full" size="lg" onClick={save} loading={busy} disabled={!days.length}>{days.length ? tr("I’ll do {days}", { days: daysLabel(days) }) : tr("Pick days")}</Button>}>
+      <p className="mb-3 px-1 text-sm text-muted">{tr("Every week from now on. The person who had those days is told; the rest stay theirs.")}</p>
       <WeekdayPicker series={series} value={days} onChange={setDays} disabled={mine} />
     </Sheet>
   )
@@ -204,36 +205,36 @@ export function NeedHelpSheet({ open, onClose, task, series, onSent }: { open: b
         p_scope: who === 'available' ? 'available' : 'everyone',
       }))
       SERIES_KEYS.forEach((k) => qc.invalidateQueries({ queryKey: [k] }))
-      toast.success(always ? 'Asked — nothing changes until they accept'
-        : who === 'available' ? 'Asked whoever’s free — it stays yours until someone says yes'
-        : who === 'everyone' ? 'Asked everyone — it stays yours until someone says yes' : 'Asked — it stays yours until they say yes')
+      toast.success(always ? tr("Asked — nothing changes until they accept")
+        : who === 'available' ? tr("Asked whoever’s free — it stays yours until someone says yes")
+        : who === 'everyone' ? tr("Asked everyone — it stays yours until someone says yes") : tr("Asked — it stays yours until they say yes"))
       setMsg(''); onClose(); onSent?.()
     } catch (e) { toast.error(errorMessage(e)) } finally { setBusy(false) }
   }
   return (
-    <Sheet open={open} onClose={onClose} title="Need help?" footer={
+    <Sheet open={open} onClose={onClose} title={tr("Need help?")} footer={
       <Button className="w-full" size="lg" onClick={send} loading={busy} disabled={always ? (!member || (!useAll && !days.length)) : !who}>
-        {always ? (useAll ? 'Ask to take over' : `Ask to take ${days.length ? daysLabel(days) : 'those days'}`)
-          : who === 'everyone' ? 'Ask everyone' : who === 'available' ? 'Ask whoever’s free' : 'Ask them'}
+        {always ? (useAll ? tr("Ask to take over") : tr("Ask to take {days}", { days: days.length ? daysLabel(days) : tr("those days") }))
+          : who === 'everyone' ? tr("Ask everyone") : who === 'available' ? tr("Ask whoever’s free") : tr("Ask them")}
       </Button>
     }>
       {canHandOver && (
         <div className="mb-4">
           <Segmented value={scope} onChange={(v) => { setScope(v); setMember(v === 'once' ? null : undefined) }}
-            options={[{ value: 'once', label: 'Just this time' }, { value: 'always', label: 'From now on' }]} />
+            options={[{ value: 'once', label: tr("Just this time") }, { value: 'always', label: tr("From now on") }]} />
         </div>
       )}
       {always && series && (isOwner
         ? <DaysScope series={series} all={all} setAll={setAll} days={days} setDays={setDays} />
         : <div className="mb-4"><WeekdayPicker series={series} value={days} onChange={setDays} disabled={scheduleDays(series).filter((d) => !myDays.includes(d))} /></div>)}
       <p className="mb-3 px-1 text-sm text-muted">
-        {always ? (useAll ? 'They’ll be responsible for every day once they accept. Until then it’s still yours.'
-          : 'They’ll do those weekdays every week once they accept. Until then they’re still yours.')
-          : 'Only this day. It stays yours, with reminders, until someone says yes.'}
+        {always ? (useAll ? tr("They’ll be responsible for every day once they accept. Until then it’s still yours.")
+          : tr("They’ll do those weekdays every week once they accept. Until then they’re still yours."))
+          : tr("Only this day. It stays yours, with reminders, until someone says yes.")}
       </p>
       {always ? <PersonPicker value={member} onChange={setMember} exclude={[me?.id]} />
         : <AskWhoPicker from={task.due_at} to={end} excludeTask={task.id} value={who} onChange={setWho} exclude={[task.assignee_member_id]} />}
-      <div className="mt-4"><Field label="Message (optional)"><input className="input" placeholder="Stuck at work late" value={msg} onChange={(e) => setMsg(e.target.value)} /></Field></div>
+      <div className="mt-4"><Field label={tr("Message (optional)")}><input className="input" placeholder={tr("Stuck at work late")} value={msg} onChange={(e) => setMsg(e.target.value)} /></Field></div>
     </Sheet>
   )
 }

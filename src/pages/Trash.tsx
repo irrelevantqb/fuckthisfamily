@@ -8,6 +8,7 @@ import { must, showError } from '../lib/errors'
 import { repeatLabel } from '../lib/recurrence'
 import { fmtWhen } from '../lib/time'
 import type { Recurrence } from '../lib/types'
+import { tr } from '../lib/i18n'
 
 interface DeletedItem {
   kind: 'task' | 'routine'; id: string; title: string; due_at: string | null; deleted_at: string
@@ -28,15 +29,15 @@ export default function TrashPage() {
     try {
       must(await supabase.rpc(x.kind === 'task' ? 'restore_task' : 'restore_series', x.kind === 'task' ? { p_task: x.id } : { p_series: x.id }))
       ;['deleted', 'tasks', 'task', 'series', 'busy', 'activity'].forEach((k) => qc.invalidateQueries({ queryKey: [k] }))
-      toast.success(x.kind === 'task' ? 'Task brought back' : 'Routine brought back — its days are back too')
+      toast.success(x.kind === 'task' ? tr("Task brought back") : tr("Routine brought back — its days are back too"))
     } catch (e) { showError(e) }
   }
 
   return (
     <div className="pb-8">
-      <PageHeader back title="Recently deleted" subtitle="Bring things back within 30 days. After that they’re gone for good." />
+      <PageHeader back title={tr("Recently deleted")} subtitle={tr("Bring things back within 30 days. After that they’re gone for good.")} />
       {isLoading ? <Spinner /> : !data?.length ? (
-        <div className="mt-6"><Empty icon={<Trash2 className="h-8 w-8" />} title="Nothing here">Deleted tasks and routines show up here for 30 days.</Empty></div>
+        <div className="mt-6"><Empty icon={<Trash2 className="h-8 w-8" />} title={tr("Nothing here")}>{tr("Deleted tasks and routines show up here for 30 days.")}</Empty></div>
       ) : (
         <List>
           {data.map((x) => {
@@ -50,13 +51,13 @@ export default function TrashPage() {
                 <div className="min-w-0 flex-1">
                   <div className="truncate font-medium">{x.title}</div>
                   <div className="text-[13px] text-muted">
-                    {x.kind === 'routine' ? `Routine${x.recurrence ? ` · ${repeatLabel(x.recurrence)}` : ''}` : fmtWhen(x.due_at, tz)}
+                    {x.kind === 'routine' ? `${tr("Routine")}${x.recurrence ? ` · ${repeatLabel(x.recurrence)}` : ''}` : fmtWhen(x.due_at, tz)}
                   </div>
                   <div className="text-xs text-muted">
-                    Deleted by {who ? (who.id === me?.id ? 'you' : who.display_name) : 'someone'} · {fmtWhen(x.deleted_at, tz)} · gone in {left} day{left === 1 ? '' : 's'}
+                    {tr("Deleted by")} {who ? (who.id === me?.id ? 'you' : who.display_name) : 'someone'} · {fmtWhen(x.deleted_at, tz)} {tr("· gone in")} {left} {tr("day")}{left === 1 ? '' : 's'}
                   </div>
                 </div>
-                {x.can_restore && <Button size="sm" variant="secondary" onClick={() => restore(x)}>Restore</Button>}
+                {x.can_restore && <Button size="sm" variant="secondary" onClick={() => restore(x)}>{tr("Restore")}</Button>}
               </div>
             )
           })}

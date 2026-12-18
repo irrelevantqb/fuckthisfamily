@@ -21,6 +21,7 @@ import ChatListPage, { ChatThreadPage } from '../pages/Chat'
 import TrashPage from '../pages/Trash'
 import AskPage from '../pages/Ask'
 import FocusPage from '../pages/Focus'
+import { tr } from '../lib/i18n'
 
 export default function App() {
   const { session, authLoading, households, householdsLoading, household } = useHousehold()
@@ -28,7 +29,7 @@ export default function App() {
   useThemeSync()
 
   if (configError) return <div className="p-6 text-center">{configError}</div>
-  if (authLoading) return <Spinner label="Opening Homebase…" />
+  if (authLoading) return <Spinner label={tr("Opening Homebase…")} />
 
   if (!session) {
     return (
@@ -41,7 +42,7 @@ export default function App() {
   if (loc.pathname.startsWith('/join/')) {
     return <Routes><Route path="/join/:token" element={<JoinPage />} /></Routes>
   }
-  if (householdsLoading) return <Spinner label="Loading your household…" />
+  if (householdsLoading) return <Spinner label={tr("Loading your household…")} />
   if (households.length === 0 || !household) return <Onboarding />
 
   return (

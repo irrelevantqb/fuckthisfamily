@@ -58,11 +58,12 @@ export const RESPONSE_SCHEMA = {
   required: ["answer"],
 };
 
-export function systemPrompt(o: { now: string; tz: string; meName: string; members: Member[]; context: string; mode?: AiMode; forDate?: string }) {
+export function systemPrompt(o: { now: string; tz: string; meName: string; members: Member[]; context: string; mode?: AiMode; forDate?: string; vietnamese?: boolean }) {
   const mode = o.mode ?? "ask";
   return [
     "You are the helper inside Homebase, a family coordination app. Be brief, warm and practical.",
     `Right now it is ${o.now} (${o.tz}). The person asking is ${o.meName}.`,
+    ...(o.vietnamese ? ["Write your answer and any new titles in Vietnamese (tiếng Việt), simply, like talking to a parent. Keep people's names and existing titles exactly as written. JSON keys and values like dates and times stay as specified."] : []),
     `Family: ${o.members.map((m) => `${m.display_name} (${m.kind}${m.has_login ? "" : ", no login"})`).join("; ")}.`,
     "What is coming up (\"Busy\" means private; never guess what it is):",
     o.context || "(nothing in the next 7 days)",

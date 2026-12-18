@@ -46,7 +46,7 @@ Deno.serve(async (req) => {
     }
 
     const { data: hh } = await sb.from("households").select("timezone").eq("id", hid).single();
-    const { data: mem } = await sb.from("household_members").select("id, display_name, kind, user_id").eq("household_id", hid);
+    const { data: mem } = await sb.from("household_members").select("id, display_name, kind, user_id, language").eq("household_id", hid);
     if (!hh || !mem?.length) return json({ error: "Please sign in again." }, 401);
     const tz = hh.timezone as string;
     const members: Member[] = mem.map((m) => ({ id: m.id, display_name: m.display_name, kind: m.kind, has_login: !!m.user_id }));
@@ -112,7 +112,7 @@ Deno.serve(async (req) => {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-goog-api-key": env("GEMINI_API_KEY") },
       body: JSON.stringify({
-        systemInstruction: { parts: [{ text: systemPrompt({ now: nowText, tz, meName: me.display_name, members, context: lines.join("\n"), mode, forDate }) }] },
+        systemInstruction: { parts: [{ text: systemPrompt({ now: nowText, tz, meName: me.display_name, members, context: lines.join("\n"), mode, forDate, vietnamese: me.language === "vi" }) }] },
         contents: [...past, { role: "user", parts }],
         generationConfig: { responseMimeType: "application/json", responseSchema: RESPONSE_SCHEMA, temperature: redo ? 0.7 : 0.2, maxOutputTokens: mode === "school" || mode === "classes" ? 4096 : 2048 },
       }),

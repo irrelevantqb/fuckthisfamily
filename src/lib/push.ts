@@ -1,3 +1,4 @@
+import { tr } from './i18n'
 import { supabase, SW_URL, VAPID_PUBLIC_KEY } from './supabase'
 
 export type PushSupport =
@@ -43,9 +44,9 @@ export async function currentSubscription() {
 /** Ask permission (must be called from a tap) and register this device. */
 export async function enablePush(householdId: string, memberId: string, userId: string) {
   const s = pushSupport()
-  if (!s.ok) throw new Error(PUSH_HELP[s.reason])
+  if (!s.ok) throw new Error(tr(PUSH_HELP[s.reason]))
   const perm = await Notification.requestPermission()
-  if (perm !== 'granted') throw new Error(PUSH_HELP.denied)
+  if (perm !== 'granted') throw new Error(tr(PUSH_HELP.denied))
   const reg = (await navigator.serviceWorker.getRegistration()) ?? (await navigator.serviceWorker.register(SW_URL))
   await navigator.serviceWorker.ready
   const sub = (await reg.pushManager.getSubscription()) ?? await reg.pushManager.subscribe({

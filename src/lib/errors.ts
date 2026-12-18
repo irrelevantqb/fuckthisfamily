@@ -1,16 +1,17 @@
 import { toast } from 'sonner'
+import { tr } from './i18n'
 
 type PgError = { message?: string; code?: string; details?: string; hint?: string }
 
 export function errorMessage(e: unknown): string {
-  if (!e) return 'Something went wrong.'
+  if (!e) return tr("Something went wrong.")
   if (typeof e === 'string') return e
   const err = e as PgError
-  if (err.code === 'P0409') return 'Someone else just changed this. We loaded the latest version — please try again.'
+  if (err.code === 'P0409') return tr("Someone else just changed this. We loaded the latest version — please try again.")
   if (err.code === '42501' && err.message) return err.message.charAt(0).toUpperCase() + err.message.slice(1)
-  if (err.message?.includes('Failed to fetch')) return 'You seem to be offline. Nothing was saved — try again when connected.'
+  if (err.message?.includes('Failed to fetch')) return tr("You seem to be offline. Nothing was saved — try again when connected.")
   if (err.message) return err.message.charAt(0).toUpperCase() + err.message.slice(1)
-  return 'Something went wrong.'
+  return tr("Something went wrong.")
 }
 
 export function isConflict(e: unknown) {

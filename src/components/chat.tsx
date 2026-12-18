@@ -9,6 +9,7 @@ import { errorMessage, must } from '../lib/errors'
 import { fmtWhen } from '../lib/time'
 import type { ChatMessage, ChatPollVote, ChatReaction, Member, Task, TaskRequest } from '../lib/types'
 import { Avatar, Button, Sheet } from './ui'
+import { tr } from '../lib/i18n'
 
 export const REACTIONS = ['❤️', '😂', '👍', '😮', '😢', '🙏'] as const
 
@@ -24,7 +25,7 @@ export function isEmojiOnly(s: string) {
 export function names(list: (Member | undefined)[], meId?: string) {
   const n = list.filter(Boolean).map((m) => (m!.id === meId ? 'you' : m!.display_name.split(' ')[0]))
   if (n.length <= 2) return n.join(' and ')
-  return `${n.slice(0, -1).join(', ')} and ${n[n.length - 1]}`
+  return tr("{v} and {v2}", { v: n.slice(0, -1).join(', '), v2: n[n.length - 1] })
 }
 
 /** The row of emoji shown when you hold a message, plus Reply / Delete. */
@@ -33,16 +34,16 @@ export function MessageMenu({ mine, myEmoji, onReact, onReply, onDelete, canDele
 }) {
   return (
     <div className={clsx('pop-in mt-1 flex flex-col gap-1.5', mine ? 'items-end' : 'items-start')}>
-      <div className="glass flex gap-0.5 rounded-full p-1 shadow-lg" role="group" aria-label="React">
+      <div className="glass flex gap-0.5 rounded-full p-1 shadow-lg" role="group" aria-label={tr("React")}>
         {REACTIONS.map((e) => (
-          <button key={e} type="button" aria-label={`React ${e}`} onClick={() => onReact(myEmoji === e ? null : e)}
+          <button key={e} type="button" aria-label={tr("React {e}", { e: e })} onClick={() => onReact(myEmoji === e ? null : e)}
             className={clsx('flex h-10 w-10 items-center justify-center rounded-full text-[22px] transition active:scale-125', myEmoji === e && 'bg-soft ring-1 ring-line')}>{e}</button>
         ))}
       </div>
       <div className="flex items-center gap-3 px-2 text-xs text-muted">
         {time}
-        <button type="button" className="inline-flex items-center gap-1 font-semibold text-ink" onClick={onReply}><Reply className="h-3.5 w-3.5" />Reply</button>
-        {canDelete && <button type="button" className="inline-flex items-center gap-1 font-semibold text-danger" onClick={onDelete}><Trash2 className="h-3.5 w-3.5" />Delete</button>}
+        <button type="button" className="inline-flex items-center gap-1 font-semibold text-ink" onClick={onReply}><Reply className="h-3.5 w-3.5" />{tr("Reply")}</button>
+        {canDelete && <button type="button" className="inline-flex items-center gap-1 font-semibold text-danger" onClick={onDelete}><Trash2 className="h-3.5 w-3.5" />{tr("Delete")}</button>}
       </div>
     </div>
   )
@@ -76,8 +77,8 @@ export function ReactionChips({ list, meId, mine, onToggle }: { list: ChatReacti
 export function ReplyQuote({ msg, mine, onJump }: { msg: ChatMessage | undefined; mine: boolean; onJump: () => void }) {
   const { memberById } = useHH()
   if (!msg) return null
-  const who = memberById(msg.author_member_id)?.display_name.split(' ')[0] ?? 'Someone'
-  const text = msg.deleted_at ? 'Message deleted' : msg.photo_path ? '📷 Photo' : msg.kind === 'poll' ? `📊 ${msg.body}` : msg.body
+  const who = memberById(msg.author_member_id)?.display_name.split(' ')[0] ?? tr("Someone")
+  const text = msg.deleted_at ? tr("Message deleted") : msg.photo_path ? '📷 Photo' : msg.kind === 'poll' ? `📊 ${msg.body}` : msg.body
   return (
     <button type="button" onClick={onJump}
       className={clsx('mb-0.5 block max-w-full truncate rounded-2xl border-l-[3px] px-3 py-1.5 text-left text-[13px]',
@@ -126,18 +127,18 @@ export function AskCard({ m, data, onChange }: { m: ChatMessage; data: CardData;
   const assignee = memberById(task?.assignee_member_id)
 
   let chip: { label: string; tone: string }
-  if (gone) chip = { label: 'Deleted', tone: 'bg-soft text-muted' }
-  else if (task.status === 'completed') chip = { label: 'Done 🎉', tone: 'bg-ok/15 text-ok' }
-  else if (task.status === 'cancelled') chip = { label: task.skipped_break_id ? 'Skipped' : 'Cancelled', tone: 'bg-soft text-muted' }
-  else if (assignee && ['accepted', 'in_progress', 'overdue'].includes(task.status)) chip = { label: `${assignee.id === me?.id ? 'You have' : assignee.display_name.split(' ')[0] + ' has'} it ✓`, tone: 'bg-ok/15 text-ok' }
-  else if (batch.some((r) => ['pending', 'question', 'countered'].includes(r.status))) chip = { label: 'Waiting', tone: 'bg-warn/15 text-warn' }
-  else if (batch.length && batch.every((r) => r.status === 'declined')) chip = { label: 'Declined', tone: 'bg-danger/10 text-danger' }
-  else chip = { label: 'Open', tone: 'bg-soft text-muted' }
+  if (gone) chip = { label: tr("Deleted"), tone: 'bg-soft text-muted' }
+  else if (task.status === 'completed') chip = { label: tr("Done 🎉"), tone: 'bg-ok/15 text-ok' }
+  else if (task.status === 'cancelled') chip = { label: task.skipped_break_id ? tr("Skipped") : tr("Cancelled"), tone: 'bg-soft text-muted' }
+  else if (assignee && ['accepted', 'in_progress', 'overdue'].includes(task.status)) chip = { label: `${assignee.id === me?.id ? tr("You have") : assignee.display_name.split(' ')[0] + ' has'} it ✓`, tone: 'bg-ok/15 text-ok' }
+  else if (batch.some((r) => ['pending', 'question', 'countered'].includes(r.status))) chip = { label: tr("Waiting"), tone: 'bg-warn/15 text-warn' }
+  else if (batch.length && batch.every((r) => r.status === 'declined')) chip = { label: tr("Declined"), tone: 'bg-danger/10 text-danger' }
+  else chip = { label: tr("Open"), tone: 'bg-soft text-muted' }
 
   async function respond(action: 'accept' | 'decline') {
     if (!myReq) return
     setBusy(true)
-    try { must(await supabase.rpc('respond_task_request', { p_request: myReq.id, p_action: action })); toast.success(action === 'accept' ? 'Accepted — it’s yours' : 'Declined'); onChange() }
+    try { must(await supabase.rpc('respond_task_request', { p_request: myReq.id, p_action: action })); toast.success(action === 'accept' ? tr("Accepted — it’s yours") : tr("Declined")); onChange() }
     catch (e) { toast.error(errorMessage(e)) } finally { setBusy(false) }
   }
 
@@ -146,8 +147,8 @@ export function AskCard({ m, data, onChange }: { m: ChatMessage; data: CardData;
     <div className="card w-full !p-4">
       <p className="text-xs font-medium text-muted">
         {m.kind === 'help'
-          ? <>{author?.id === me?.id ? 'You' : author?.display_name.split(' ')[0] ?? 'Someone'} could use a hand</>
-          : <>{author?.id === me?.id ? 'You' : author?.display_name.split(' ')[0] ?? 'Someone'} asked {asked.length ? names(asked, me?.id) : 'for help'}</>}
+          ? <>{author?.id === me?.id ? tr("You") : author?.display_name.split(' ')[0] ?? tr("Someone")} {tr("could use a hand")}</>
+          : <>{author?.id === me?.id ? tr("You") : author?.display_name.split(' ')[0] ?? tr("Someone")} {tr("asked")} {asked.length ? names(asked, me?.id) : tr("for help")}</>}
       </p>
       <Link to={gone ? '#' : `/tasks/${m.task_id}`} className="mt-1.5 flex items-start gap-3">
         <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-soft">{m.kind === 'help' ? <HandHeart className="h-4.5 w-4.5" /> : <CheckCircle2 className="h-4.5 w-4.5" />}</span>
@@ -159,12 +160,12 @@ export function AskCard({ m, data, onChange }: { m: ChatMessage; data: CardData;
       </Link>
       {myReq && !gone && (
         <div className="mt-3 grid grid-cols-2 gap-2">
-          <Button variant="secondary" onClick={() => respond('decline')} disabled={busy}>Decline</Button>
-          <Button onClick={() => respond('accept')} loading={busy}><Check className="h-4 w-4" />Accept</Button>
+          <Button variant="secondary" onClick={() => respond('decline')} disabled={busy}>{tr("Decline")}</Button>
+          <Button onClick={() => respond('accept')} loading={busy}><Check className="h-4 w-4" />{tr("Accept")}</Button>
         </div>
       )}
       {m.kind === 'help' && !gone && task.help_wanted && task.assignee_member_id !== me?.id && me?.user_id && (
-        <Link to={`/tasks/${m.task_id}`} className="mt-3 block"><Button variant="secondary" className="w-full"><HandHeart className="h-4 w-4" />I’ll cover it</Button></Link>
+        <Link to={`/tasks/${m.task_id}`} className="mt-3 block"><Button variant="secondary" className="w-full"><HandHeart className="h-4 w-4" />{tr("I’ll cover it")}</Button></Link>
       )}
     </div>
   )
@@ -180,7 +181,7 @@ export function DoneCard({ m, task }: { m: ChatMessage; task?: Task }) {
       <Confetti id={m.id} createdAt={m.created_at} />
       <Avatar member={who} size={24} />
       <Link to={m.task_id ? `/tasks/${m.task_id}` : '#'} className="min-w-0 flex-1 truncate">
-        <span className="font-semibold">{who?.id === me?.id ? 'You' : who?.display_name.split(' ')[0] ?? 'Someone'}</span> {forWho ? 'checked off' : 'finished'} <span className="font-semibold">{m.body}</span>{forWho && <> for {forWho.id === me?.id ? 'you' : forWho.display_name.split(' ')[0]}</>}
+        <span className="font-semibold">{who?.id === me?.id ? tr("You") : who?.display_name.split(' ')[0] ?? tr("Someone")}</span> {forWho ? tr("checked off") : 'finished'} <span className="font-semibold">{m.body}</span>{forWho && <> {tr("for")} {forWho.id === me?.id ? 'you' : forWho.display_name.split(' ')[0]}</>}
       </Link>
       <span aria-hidden>✅</span>
     </div>
@@ -194,7 +195,7 @@ export function PollCard({ m, votes, onVote }: { m: ChatMessage; votes: ChatPoll
   if (!m.poll) return null
   return (
     <div className="card w-full !p-4">
-      <p className="flex items-center gap-1.5 text-xs font-medium text-muted"><BarChart3 className="h-3.5 w-3.5" />Poll · {total} vote{total === 1 ? '' : 's'}</p>
+      <p className="flex items-center gap-1.5 text-xs font-medium text-muted"><BarChart3 className="h-3.5 w-3.5" />{tr("Poll ·")} {total} {tr("vote")}{total === 1 ? '' : 's'}</p>
       <p className="mt-1 font-semibold leading-snug">{m.poll.question}</p>
       <div className="mt-3 space-y-2">
         {m.poll.options.map((o, i) => {
@@ -224,21 +225,21 @@ export function PollSheet({ open, onClose, onSend }: { open: boolean; onClose: (
   useEffect(() => { if (open) { setQ(''); setOpts(['', '']) } }, [open])
   const ready = q.trim() && opts.filter((o) => o.trim()).length >= 2
   return (
-    <Sheet open={open} onClose={onClose} title="New poll"
-      footer={<Button size="lg" className="w-full" disabled={!ready} loading={busy} onClick={async () => { setBusy(true); try { await onSend(q, opts) ; onClose() } finally { setBusy(false) } }}>Send poll</Button>}>
-      <label className="label" htmlFor="poll-q">Question</label>
-      <input id="poll-q" className="input" value={q} maxLength={200} onChange={(e) => setQ(e.target.value)} placeholder="Pho or pizza tonight?" />
-      <p className="label mt-4">Choices</p>
+    <Sheet open={open} onClose={onClose} title={tr("New poll")}
+      footer={<Button size="lg" className="w-full" disabled={!ready} loading={busy} onClick={async () => { setBusy(true); try { await onSend(q, opts) ; onClose() } finally { setBusy(false) } }}>{tr("Send poll")}</Button>}>
+      <label className="label" htmlFor="poll-q">{tr("Question")}</label>
+      <input id="poll-q" className="input" value={q} maxLength={200} onChange={(e) => setQ(e.target.value)} placeholder={tr("Pho or pizza tonight?")} />
+      <p className="label mt-4">{tr("Choices")}</p>
       <div className="space-y-2">
         {opts.map((o, i) => (
           <div key={i} className="flex items-center gap-2">
-            <input aria-label={`Choice ${i + 1}`} className="input" value={o} maxLength={80} placeholder={`Choice ${i + 1}`}
+            <input aria-label={tr("Choice {v}", { v: i + 1 })} className="input" value={o} maxLength={80} placeholder={tr("Choice {v}", { v: i + 1 })}
               onChange={(e) => setOpts(opts.map((x, j) => (j === i ? e.target.value : x)))} />
-            {opts.length > 2 && <button type="button" aria-label="Remove choice" onClick={() => setOpts(opts.filter((_, j) => j !== i))} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted"><X className="h-4 w-4" /></button>}
+            {opts.length > 2 && <button type="button" aria-label={tr("Remove choice")} onClick={() => setOpts(opts.filter((_, j) => j !== i))} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted"><X className="h-4 w-4" /></button>}
           </div>
         ))}
       </div>
-      {opts.length < 6 && <button type="button" onClick={() => setOpts([...opts, ''])} className="mt-3 inline-flex items-center gap-1.5 px-2 text-sm font-semibold"><Plus className="h-4 w-4" />Add a choice</button>}
+      {opts.length < 6 && <button type="button" onClick={() => setOpts([...opts, ''])} className="mt-3 inline-flex items-center gap-1.5 px-2 text-sm font-semibold"><Plus className="h-4 w-4" />{tr("Add a choice")}</button>}
     </Sheet>
   )
 }
