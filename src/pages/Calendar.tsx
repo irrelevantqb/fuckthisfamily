@@ -11,7 +11,7 @@ import { DAY_NAMES, dayBounds, fmtTime, inTz, localToIso, nowIn, timeLabel } fro
 import type { AvailabilityBlock, CalendarEvent, RecurringSchedule, RoutineBreak } from '../lib/types'
 import { breakSummary } from '../lib/breaks'
 import { BreakSheet } from '../components/breaks'
-import { LunarSheet, useLunarAnniversaries, useLunarDisplay, type LunarAnniversary } from '../components/lunar'
+import { LunarSheet, useLunarAnniversaries, useLunarDisplay, useTetDisplay, type LunarAnniversary } from '../components/lunar'
 import { lunarHolidays, lunarLabel, lunarShort, lunarYearly, toLunar } from '../lib/lunar'
 import { canManage } from './Schedule'
 import { repeatLabel, upcomingOccurrences } from '../lib/recurrence'
@@ -30,7 +30,8 @@ export default function CalendarPage() {
   const [day, setDay] = useState(() => nowIn(tz))
   const [breakSheet, setBreakSheet] = useState<RoutineBreak | null>(null)
   const [lunarSheet, setLunarSheet] = useState<LunarAnniversary | null>(null)
-  const [showLunar] = useLunarDisplay()
+  const [showLunar, setShowLunar] = useLunarDisplay()
+  const [showTet, setShowTet] = useTetDisplay()
   const lunarList = useLunarAnniversaries(hid).data
   const yr = day.getFullYear()
   /** giỗ by solar date, for the years around the one shown */
@@ -41,7 +42,8 @@ export default function CalendarPage() {
   }, [lunarList, yr])
   const lunarMark = (d: Date) => {
     const k = format(d, 'yyyy-MM-dd'), l = toLunar(k)
-    return { l, text: lunarShort(l), special: gioByDate.has(k) || lunarHolidays(k, l).length > 0 }
+    const hol = showTet && lunarHolidays(k, l).length > 0
+    return { l, hol, show: showLunar || hol, text: showLunar ? lunarShort(l) : '🏮', special: gioByDate.has(k) || hol }
   }
   const [sheet, setSheet] = useState<null | { kind: 'event'; event?: CalendarEvent | null } | { kind: 'block'; block?: AvailabilityBlock | null } | { kind: 'schedule'; schedule?: RecurringSchedule | null; memberId?: string }>(null)
 
@@ -137,6 +139,12 @@ export default function CalendarPage() {
 
   const dayItems = items.filter((i) => isSameDay(inTz(i.start, tz), day) || (i.allDay && i.end && inTz(i.start, tz) <= day && inTz(i.end, tz) >= day))
 
+  const lunarToggles = <>
+    <button onClick={() => setShowLunar(!showLunar)} aria-pressed={showLunar} data-testid="lunar-toggle"
+      className={clsx('rounded-full px-2.5 py-1 text-sm font-medium', showLunar ? 'bg-soft text-ink' : 'text-muted hover:bg-soft')}>Âm lịch</button>
+    <button onClick={() => setShowTet(!showTet)} aria-pressed={showTet} data-testid="tet-toggle" aria-label="Show Tết and lunar holidays"
+      className={clsx('rounded-full px-2.5 py-1 text-sm font-medium', showTet ? 'bg-red-500/10 text-red-600' : 'text-muted hover:bg-soft')}>🏮 Tết</button>
+  </>
   return (
     <div>
       <PageHeader title="Calendar" subtitle={format(day, 'MMMM yyyy')} action={<IconButton label="Add event" onClick={() => setSheet({ kind: 'event' })}><Plus /></IconButton>} />
@@ -155,6 +163,7 @@ export default function CalendarPage() {
               <div className="mb-2 flex justify-center gap-1">
                 <button onClick={() => setDay(nowIn(tz))} className="rounded-full px-3 py-1 text-sm font-medium hover:bg-soft">Today</button>
                 <button onClick={() => setMonth(false)} className="inline-flex items-center gap-1 rounded-full px-3 py-1 text-sm font-medium text-accent hover:bg-soft" aria-label="Show one week"><ChevronsDownUp className="h-4 w-4" />Week</button>
+                {lunarToggles}
               </div>
               {gridToggles}
               <div className="grid grid-cols-7 text-center text-[11px] font-medium text-muted">
@@ -170,7 +179,7 @@ export default function CalendarPage() {
                       className={clsx('flex min-h-[86px] min-w-0 flex-col items-stretch gap-0.5 border-b border-line px-0.5 pb-1 pt-1 text-left', !inMonth && 'opacity-40', sel && 'bg-soft')}>
                       <span className={clsx('mx-auto flex h-7 w-7 items-center justify-center rounded-full text-[15px] font-semibold tabular-nums',
                         today ? 'bg-accent text-accent-fg' : sel ? 'ring-2 ring-accent' : '', off && !today && 'text-muted')}>{format(d, 'd')}</span>
-                      {showLunar && (() => { const lm = lunarMark(d); return <span data-testid="lunar-cell" className={clsx('-mt-0.5 text-center text-[9.5px] leading-none tabular-nums', lm.special ? 'font-semibold text-red-500' : 'text-muted')}>{lm.text}</span> })()}
+                      {(() => { const lm = lunarMark(d); return lm.show && <span data-testid="lunar-cell" className={clsx('-mt-0.5 text-center text-[9.5px] leading-none tabular-nums', lm.special ? 'font-semibold text-red-500' : 'text-muted')}>{lm.text}</span> })()}
                       {list.slice(0, 3).map((i) => {
                         const c = memberById(i.memberId)?.color ?? 'var(--accent)'
                         return (
@@ -191,6 +200,7 @@ export default function CalendarPage() {
               <div className="flex items-center gap-1">
                 <button onClick={() => setDay(nowIn(tz))} className="rounded-full px-3 py-1 text-sm font-medium hover:bg-soft">Today</button>
                 <button onClick={() => setMonth(true)} className="inline-flex items-center gap-1 rounded-full px-3 py-1 text-sm font-medium text-accent hover:bg-soft" aria-label="Show the whole month"><ChevronsUpDown className="h-4 w-4" />Month</button>
+                {lunarToggles}
               </div>
               <button aria-label="Next week" onClick={() => setDay(addDays(day, 7))} className="rounded-full p-2 hover:bg-soft"><ChevronRight className="h-5 w-5" /></button>
             </div>
@@ -203,7 +213,7 @@ export default function CalendarPage() {
                   <button key={d.toISOString()} onClick={() => setDay(d)} className={clsx('flex min-h-[68px] flex-col items-center justify-center gap-1 rounded-full transition', sel ? 'bg-accent text-accent-fg' : 'hover:bg-soft')}>
                     <span className={clsx('text-[11px] font-medium', !sel && 'text-muted')}>{format(d, 'EEEEE')}</span>
                     <span className={clsx('text-[17px] font-semibold', today && !sel && 'underline decoration-2 underline-offset-4')}>{format(d, 'd')}</span>
-                    {showLunar && (() => { const lm = lunarMark(d); return <span className={clsx('-mt-1 text-[10px] leading-none tabular-nums', lm.special ? 'font-semibold' : 'opacity-60', lm.special && !sel && 'text-red-500')}>{lm.text}</span> })()}
+                    {(() => { const lm = lunarMark(d); return lm.show && <span className={clsx('-mt-1 text-[10px] leading-none tabular-nums', lm.special ? 'font-semibold' : 'opacity-60', lm.special && !sel && 'text-red-500')}>{lm.text}</span> })()}
                     <span className={clsx('flex h-1 gap-0.5', breaks.some((b) => format(d, 'yyyy-MM-dd') >= b.starts_on && format(d, 'yyyy-MM-dd') <= b.ends_on) && 'opacity-40')}>{Array.from({ length: Math.min(count, 3) }).map((_, i) => <span key={i} className={clsx('h-1 w-1 rounded-full', sel ? 'bg-accent-fg' : 'bg-accent')} />)}</span>
                   </button>
                 )
@@ -220,7 +230,7 @@ export default function CalendarPage() {
           </div>}
 
           <h2 className="font-display mb-3 px-1 text-[20px] font-normal">{format(day, 'EEEE, MMMM d')}{showLunar && <span className="ml-2 align-middle font-sans text-[13px] text-muted" data-testid="lunar-day">{lunarLabel(toLunar(format(day, 'yyyy-MM-dd')))}</span>}</h2>
-          {showLunar && lunarHolidays(format(day, 'yyyy-MM-dd')).map((h) => (
+          {showTet && lunarHolidays(format(day, 'yyyy-MM-dd')).map((h) => (
             <div key={h.name} className={clsx('mb-3 flex items-center gap-2.5 rounded-[20px] px-4 py-2.5 text-sm', h.big ? 'bg-red-500/10 text-red-600' : 'bg-soft')} data-testid="lunar-holiday">
               <span aria-hidden>🏮</span><span className="font-medium">{h.name}</span>
             </div>

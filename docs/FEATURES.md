@@ -239,5 +239,6 @@
 
 ## Lunar calendar: âm lịch dates, Tết, giỗ (Settings → Lunar calendar)
 - **Show lunar dates** (on by default, per phone): small âm lịch day numbers under every date on the calendar ("1/12" on the first of a lunar month), and the lunar date next to the day's title. Computed for Vietnam's time zone, like a Vietnamese calendar.
-- Lunar holidays appear as a banner on their day (and in red on the calendar): Giao thừa, Tết (Mùng 1–3), Rằm tháng Giêng, Tết Hàn Thực, Giỗ Tổ Hùng Vương, Phật Đản, Tết Đoan Ngọ, Vu Lan, Trung Thu, Ông Công Ông Táo.
+- **Show Tết & lunar holidays** (its own switch, on by default, per phone): holidays appear as a banner on their day (and in red on the calendar): Giao thừa, Tết (Mùng 1–3), Rằm tháng Giêng, Tết Hàn Thực, Giỗ Tổ Hùng Vương, Phật Đản, Tết Đoan Ngọ, Vu Lan, Trung Thu, Ông Công Ông Táo.
+- Both switches are also on the calendar itself, next to Today/Week: **Âm lịch** and **🏮 Tết**. With lunar dates off and Tết on, only holiday days get a small lantern.
 - **Giỗ & yearly lunar dates:** add a name and the lunar day/month, or pick a solar date and it's converted (handy if you know the date someone passed away). It shows on the right day every year (day 30 in a 29-day month is kept on day 29), and everyone with an account gets a push at 8 AM on the day and, if chosen, 1/3/7/14 days before. Tap it on the calendar to edit.

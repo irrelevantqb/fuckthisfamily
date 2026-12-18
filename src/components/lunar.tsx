@@ -14,17 +14,21 @@ export type LunarAnniversary = {
   remind_days: number; dates: string[]; created_by_member_id: string | null
 }
 
-const KEY = 'homebase:lunar'
-/** Show lunar dates on the calendar (this device). On by default. */
-export function useLunarDisplay(): [boolean, (v: boolean) => void] {
-  const [on, setOn] = useState(() => localStorage.getItem(KEY) !== '0')
+/** A yes/no setting kept on this phone, shared by every screen that uses it. On by default. */
+function usePhoneToggle(key: string): [boolean, (v: boolean) => void] {
+  const [on, setOn] = useState(() => localStorage.getItem(key) !== '0')
   useEffect(() => {
-    const f = (e: StorageEvent) => { if (e.key === KEY) setOn(e.newValue !== '0') }
-    window.addEventListener('storage', f)
-    return () => window.removeEventListener('storage', f)
-  }, [])
-  return [on, (v) => { localStorage.setItem(KEY, v ? '1' : '0'); setOn(v) }]
+    const f = (e: StorageEvent) => { if (e.key === key) setOn(e.newValue !== '0') }
+    const g = (e: Event) => { if ((e as CustomEvent).detail === key) setOn(localStorage.getItem(key) !== '0') }
+    window.addEventListener('storage', f); window.addEventListener('homebase:toggle', g)
+    return () => { window.removeEventListener('storage', f); window.removeEventListener('homebase:toggle', g) }
+  }, [key])
+  return [on, (v) => { localStorage.setItem(key, v ? '1' : '0'); setOn(v); window.dispatchEvent(new CustomEvent('homebase:toggle', { detail: key })) }]
 }
+/** Show small lunar dates on the calendar (this phone). */
+export const useLunarDisplay = () => usePhoneToggle('homebase:lunar')
+/** Show Tết, Trung Thu and the other lunar holidays on the calendar (this phone). */
+export const useTetDisplay = () => usePhoneToggle('homebase:tet')
 
 export function useLunarAnniversaries(hid: string | undefined) {
   const { tz } = useHH()
