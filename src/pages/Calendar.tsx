@@ -214,7 +214,7 @@ export default function CalendarPage() {
                         {i.kind === 'schedule' && ` · weekly · ${i.state}`}
                         {i.kind === 'block' && ` · ${i.state}`}
                         {i.event?.location && ` · ${i.event.location}`}
-                        {i.event && !['homebase', 'demo'].includes(i.event.source) && (i.event.source === 'google' ? ' · Google Calendar' : ` · from ${i.event.source}`)}
+                        {i.event && !['homebase', 'demo'].includes(i.event.source) && (i.event.source === 'google' ? ' · Google Calendar' : i.event.source === 'apple' ? ' · Apple Calendar' : ` · from ${i.event.source}`)}
                       </div>
                     </div>
                     {conflicts.has(i.key) && <Badge tone="red">Conflict</Badge>}
@@ -222,7 +222,7 @@ export default function CalendarPage() {
                   </div>
                 )
                 if (i.kind === 'task') return <Link key={i.key} to={`/tasks/${i.taskId}`} className="block active:bg-soft">{body}</Link>
-                if (i.kind === 'event' && i.event?.source !== 'google') return <button key={i.key} className="block w-full text-left active:bg-soft" onClick={() => setSheet({ kind: 'event', event: i.event })}>{body}</button>
+                if (i.kind === 'event' && !['google', 'apple'].includes(i.event?.source ?? '')) return <button key={i.key} className="block w-full text-left active:bg-soft" onClick={() => setSheet({ kind: 'event', event: i.event })}>{body}</button>
                 if (i.kind === 'schedule' && i.memberId) return <Link key={i.key} to={`/schedule/${i.memberId}`} className="block active:bg-soft">{body}</Link>
                 return <div key={i.key}>{body}</div>
               })}

@@ -84,7 +84,7 @@ Deno.serve(async (req) => {
       .eq("household_id", hid).or(`owner_member_id.is.null,owner_member_id.eq.${me.id}`).gte("starts_at", from).lte("starts_at", to2).limit(80);
     for (const e of ev ?? []) {
       // Google-synced events are changed in Google Calendar, not here
-      if (e.source === "google") { lines.push(`- ${e.owner_member_id ? "Your" : "Family"} event: ${e.title}, ${fmt(e.starts_at, tz, e.all_day)} (from Google Calendar)`); continue; }
+      if (e.source === "google" || e.source === "apple") { lines.push(`- ${e.owner_member_id ? "Your" : "Family"} event: ${e.title}, ${fmt(e.starts_at, tz, e.all_day)} (from ${e.source === "apple" ? "Apple" : "Google"} Calendar)`); continue; }
       const code = `E${Object.keys(refs).filter((k) => k.startsWith("E")).length + 1}`;
       refs[code] = { type: "event", id: e.id, title: e.title, starts_at: e.starts_at, all_day: e.all_day };
       lines.push(`- [${code}] ${e.owner_member_id ? "Your" : "Family"} event: ${e.title}, ${fmt(e.starts_at, tz, e.all_day)}`);

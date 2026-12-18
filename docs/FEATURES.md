@@ -177,3 +177,26 @@
 
 ## Calendar month view
 - On the Calendar, **Month** expands the week strip into the whole month, with event and task names on each day (like Apple Calendar). Tap a day to see its list below; **Week** collapses it. Your choice is remembered.
+
+## Calendar filters (Calendar tab)
+- The grid (week dots and month view) shows one person's things: **Me** by default, or tap a name, or **Everyone**. The day list below always shows everyone.
+- **Tasks** and **Routines** buttons hide or show tasks and repeating routines on the grid. Choices are remembered on the device.
+
+## Apple Calendar (Settings → Apple Calendar)
+**Homebase → Apple:** "Make my calendar link" gives a private subscription link (`calendar-feed` function).
+- **Add to iPhone** opens it as `webcal://`, or **Copy link** to paste it into Calendar on any device.
+- Toggles for what goes in it: my tasks, routines, tasks I'm asked to do, my events, family events, other people's shared events (never private ones), my weekly schedule, my busy times.
+- Options: an alert before tasks (none to 1 day), how far ahead (1 week–1 year).
+- **New link** kills the old one; **Turn off** stops it. Apple refreshes subscriptions on its own schedule. Alerts only work if "Remove Alerts" is off when subscribing.
+- A person's own Apple/Google events are never sent back into their feed.
+
+**Apple → Homebase:** up to 5 iCloud "Public Calendar" links (`apple-calendar` function). Only `icloud.com` links are accepted, including after redirects.
+- Each calendar has its own settings:
+  - on/off
+  - what the family sees ("Busy" or event names)
+  - counts as busy
+  - all-day events
+  - locations
+  - read ahead (1 week–1 year)
+- Synced every 15 minutes by the minutely cron, and right away after adding or changing it ("Sync" / "Sync all now"). Repeats, skipped days and moved meetings are expanded.
+- Events marked "Free" or cancelled in Apple are skipped. Imported events are read-only in Homebase. Removing a calendar deletes its events from Homebase only.

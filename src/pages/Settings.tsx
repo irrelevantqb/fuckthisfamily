@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Bell, Briefcase, CalendarClock, Check, ChevronRight, Copy, Home, Link2, LogOut, Merge, MessageCircle, Moon, Shield, Smartphone, Trash2, UserPlus, UserRound, Users } from 'lucide-react'
+import { Bell, Briefcase, CalendarClock, CalendarSync, Check, ChevronRight, Copy, Home, Link2, LogOut, Merge, MessageCircle, Moon, Shield, Smartphone, Trash2, UserPlus, UserRound, Users } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link, Route, Routes, useNavigate } from 'react-router'
 import { toast } from 'sonner'
@@ -7,6 +7,7 @@ import { useHH } from '../app/household'
 import { Avatar, Badge, Button, Card, Field, List, ListRow, PageHeader, SectionTitle, Sheet, ThemePicker, Toggle } from '../components/ui'
 import { PetSheet } from './Dog'
 import CalendarSettings from './CalendarSettings'
+import AppleCalendarSettings from './AppleCalendarSettings'
 import { PhotoPicker } from '../components/photo'
 import { useOpenChat } from './Chat'
 import { supabase } from '../lib/supabase'
@@ -27,6 +28,7 @@ export default function SettingsPage() {
       <Route path="privacy" element={<Privacy />} />
       <Route path="install" element={<Install />} />
       <Route path="calendar" element={<CalendarSettings />} />
+      <Route path="apple" element={<AppleCalendarSettings />} />
     </Routes>
   )
 }
@@ -50,6 +52,7 @@ function Menu() {
         <ListRow to="/settings/profile" icon={<UserRound />} label="My profile" sub="Photo, name and color" />
         <ListRow to="/schedule" icon={<Briefcase />} label="My schedule" sub="Work, school — your weekly hours" />
         <ListRow to="/settings/calendar" icon={<CalendarClock />} label="Google Calendar" sub="Show when you’re busy; your tasks in Google" />
+        <ListRow to="/settings/apple" icon={<CalendarSync />} label="Apple Calendar" sub="Homebase on your iPhone; your iCloud calendars here" />
         <ListRow to="/settings/family" icon={<Users />} label="Family" sub="Members, kids, invites, pets" />
         <ListRow to="/settings/household" icon={<Home />} label="Household" sub={isAdmin ? 'Time zone, potty timer, reminders' : 'View household settings'} />
         <ListRow to="/deleted" icon={<Trash2 />} label="Recently deleted" sub="Bring back deleted tasks and routines" />

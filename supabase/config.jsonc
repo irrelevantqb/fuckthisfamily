@@ -508,6 +508,14 @@
     "ai": {
       // checks the signed-in user itself (works with the new publishable keys)
       "verify_jwt": false
+    },
+    "calendar-feed": {
+      // Apple Calendar fetches the subscription link without a login; the private token in the link is the key
+      "verify_jwt": false
+    },
+    "apple-calendar": {
+      // checks the signed-in user and the cron secret itself
+      "verify_jwt": false
     }
   }
 }

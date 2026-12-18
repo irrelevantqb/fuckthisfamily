@@ -1382,6 +1382,150 @@ begin
   perform pg_temp.as_admin();
 end $$;
 
+-- ---------------------------------------------------------------- Apple Calendar: subscription link + iCloud calendars
+do $$
+declare h uuid := pg_temp.g('h'); dad uuid := pg_temp.g('dad'); mom uuid := pg_temp.g('mom');
+        tok text; tok2 text; f jsonb; l uuid; l2 uuid; n int; t uuid;
+begin
+  -- A1 subscription link: Dad turns it on; the token is stable until he resets it
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a2');
+  tok := public.enable_calendar_feed(h);
+  perform pg_temp.ok(length(tok) = 48 and public.enable_calendar_feed(h) = tok, 'AP1 the subscription link stays the same');
+  tok2 := public.enable_calendar_feed(h, true);
+  perform pg_temp.ok(tok2 <> tok, 'AP1 "new link" replaces it');
+  begin
+    perform tok from public.calendar_feeds;
+    raise exception 'FAILED: AP1 client could read calendar_feeds';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    perform public.calendar_feed(tok2);
+    raise exception 'FAILED: AP1 client could call calendar_feed';
+  exception when insufficient_privilege then null;
+  end;
+  -- A2 the feed: his task, an ask, a family event; not Mom's private event; routines off by default
+  t := public.create_task(h, 'Renew passport', now() + interval '2 days', 45, 'errand', p_mode => 'self');
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
+  t := public.create_task(h, 'Buy milk', now() + interval '1 day', 15, 'errand', p_mode => 'request', p_member => dad);
+  insert into public.calendar_events (household_id, owner_member_id, title, starts_at, ends_at, visibility)
+  values (h, null, 'Family BBQ', now() + interval '3 days', now() + interval '3 days 3 hours', 'household'),
+         (h, mom, 'Mom therapy', now() + interval '3 days', now() + interval '3 days 1 hour', 'private'),
+         (h, mom, 'Mom book club', now() + interval '4 days', now() + interval '4 days 2 hours', 'household');
+  perform pg_temp.as_admin();
+  perform pg_temp.ok(public.calendar_feed(tok) is null, 'AP2 the old link no longer works');
+  f := public.calendar_feed(tok2);
+  perform pg_temp.ok(f->>'name' = 'Homebase · Dad', 'AP2 feed is named for Dad');
+  perform pg_temp.ok(exists (select 1 from jsonb_array_elements(f->'items') i where i->>'title' = 'Renew passport' and i->>'kind' = 'task'), 'AP2 his task is in it');
+  perform pg_temp.ok(exists (select 1 from jsonb_array_elements(f->'items') i where i->>'title' = 'Asked: Buy milk'), 'AP2 an ask waiting on him is in it');
+  perform pg_temp.ok(exists (select 1 from jsonb_array_elements(f->'items') i where i->>'title' = 'Family BBQ'), 'AP2 family events are in it');
+  perform pg_temp.ok(not exists (select 1 from jsonb_array_elements(f->'items') i where i->>'title' like '%Mom%'), 'AP2 other people''s events are off by default');
+  perform pg_temp.ok((select last_fetched_at is not null from public.calendar_feeds where member_id = dad), 'AP2 last fetched time is kept');
+  -- A3 toggles: tasks off, others' shared events on (labelled), a reminder; private stays out
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a2');
+  f := public.set_calendar_feed_options(h, '{"my_tasks": false, "asked": false, "others_events": true, "alert_minutes": 15, "bogus": 1}');
+  perform pg_temp.ok(f->>'alert_minutes' = '15' and not f ? 'bogus', 'AP3 options saved, unknown keys dropped');
+  perform pg_temp.as_admin();
+  f := public.calendar_feed(tok2);
+  perform pg_temp.ok(not exists (select 1 from jsonb_array_elements(f->'items') i where i->>'kind' in ('task', 'asked')), 'AP3 tasks and asks can be turned off');
+  perform pg_temp.ok(exists (select 1 from jsonb_array_elements(f->'items') i where i->>'title' = 'Mom: Mom book club'), 'AP3 a family member''s shared event shows with their name');
+  perform pg_temp.ok(not exists (select 1 from jsonb_array_elements(f->'items') i where i->>'title' like '%therapy%'), 'AP3 their private event never does');
+  perform pg_temp.ok((f->>'alert_minutes')::int = 15, 'AP3 reminder minutes go to the feed');
+  -- A4 iCloud links: only icloud.com, webcal turned into https, max 5
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a2');
+  begin
+    perform public.add_apple_calendar(h, 'Evil', 'http://169.254.169.254/latest/meta-data');
+    raise exception 'FAILED: AP4 non-iCloud URL accepted';
+  exception when sqlstate '22023' then null;
+  end;
+  begin
+    perform public.add_apple_calendar(h, 'Evil', 'https://icloud.com.evil.test/x.ics');
+    raise exception 'FAILED: AP4 look-alike host accepted';
+  exception when sqlstate '22023' then null;
+  end;
+  l := public.add_apple_calendar(h, 'Work', 'webcal://p42-caldav.icloud.com/published/2/ABCDEF123456', '{"share_details": false}');
+  perform pg_temp.as_admin();
+  perform pg_temp.ok((select url from public.apple_calendar_links where id = l) = 'https://p42-caldav.icloud.com/published/2/ABCDEF123456', 'AP4 webcal link stored as https');
+  perform pg_temp.ok(exists (select 1 from public.apple_links_due() d where d.id = l), 'AP4 a new calendar is due for a sync');
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a2');
+  perform pg_temp.ok((select (public.my_apple_calendar(h)->'links'->0->>'url_hint') like 'p42-caldav.icloud.com/…%'
+                     and not (public.my_apple_calendar(h)::text like '%ABCDEF123456%')), 'AP4 the app shows only a hint of the link');
+  for i in 2..5 loop perform public.add_apple_calendar(h, 'Cal ' || i, 'https://p1-caldav.icloud.com/published/2/X' || i); end loop;
+  begin
+    perform public.add_apple_calendar(h, 'Six', 'https://p1-caldav.icloud.com/published/2/X6');
+    raise exception 'FAILED: AP4 sixth calendar accepted';
+  exception when sqlstate '54000' then null;
+  end;
+  -- A5 import: private → "Busy" to others and blocks him; all-day skipped when off; location dropped when off
+  perform public.update_apple_calendar(h, l, null, '{"include_all_day": false, "include_location": false}');
+  perform pg_temp.as_admin();
+  n := public.apple_import_events(l, now() - interval '1 day', now() + interval '60 days', jsonb_build_array(
+    jsonb_build_object('id', 'a1', 'title', 'Standup', 'starts_at', now() + interval '30 hours', 'ends_at', now() + interval '31 hours', 'location', 'Office'),
+    jsonb_build_object('id', 'a2', 'title', 'Holiday', 'starts_at', now() + interval '5 days', 'ends_at', now() + interval '6 days', 'all_day', true)));
+  perform pg_temp.ok(n = 1, 'AP5 all-day events skipped when turned off');
+  perform pg_temp.ok((select location is null and visibility = 'private' and blocks_availability from public.calendar_events
+                      where source = 'apple' and external_id = 'a1'), 'AP5 location dropped; private; counts as busy');
+  perform pg_temp.ok((select event_count = 1 and last_error is null and last_synced_at is not null from public.apple_calendar_links where id = l), 'AP5 sync status saved');
+  perform pg_temp.ok(not exists (select 1 from public.apple_links_due() d where d.id = l), 'AP5 not due again right after a sync');
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
+  perform pg_temp.ok(not exists (select 1 from public.calendar_events where source = 'apple'), 'AP5 Mom can''t read Dad''s private Apple events');
+  perform pg_temp.ok(exists (select 1 from public.household_busy(h, now() + interval '30 hours', now() + interval '31 hours') b
+                             where b.member_id = dad), 'AP5 Mom sees Dad busy then');
+  -- A6 read-only in the app, even for Dad
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a2');
+  update public.calendar_events set title = 'x' where source = 'apple';
+  get diagnostics n = row_count;
+  perform pg_temp.ok(n = 0, 'AP6 Apple events can''t be edited in the app');
+  -- A7 options apply right away: share details + not busy
+  perform public.update_apple_calendar(h, l, 'Work stuff', '{"share_details": true, "blocks_availability": false}');
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
+  perform pg_temp.ok((select title = 'Standup' and not blocks_availability from public.calendar_events where source = 'apple'), 'AP7 sharing details shows titles; "not busy" applies at once');
+  -- A8 not echoed back: Dad's own Apple events stay out of his feed
+  perform pg_temp.as_admin();
+  update public.calendar_feeds set options = options || '{"my_events": true}' where member_id = dad;
+  perform pg_temp.ok(not exists (select 1 from jsonb_array_elements(public.calendar_feed(tok2)->'items') i where i->>'title' = 'Standup'), 'AP8 his Apple events don''t loop back into his feed');
+  -- A9 removal from Apple deletes it here; turning a calendar off hides its events; removing deletes all
+  perform public.apple_import_events(l, now() - interval '1 day', now() + interval '60 days', '[]');
+  perform pg_temp.ok(not exists (select 1 from public.calendar_events where source = 'apple' and external_id = 'a1'), 'AP9 an event deleted in Apple disappears');
+  perform public.apple_import_events(l, now() - interval '1 day', now() + interval '60 days', jsonb_build_array(
+    jsonb_build_object('id', 'a3', 'title', 'Gym', 'starts_at', now() + interval '2 days', 'ends_at', now() + interval '2 days 1 hour')));
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a2');
+  perform public.update_apple_calendar(h, l, null, '{"enabled": false}');
+  perform pg_temp.as_admin();
+  perform pg_temp.ok(not exists (select 1 from public.calendar_events where source = 'apple' and external_id = 'a3')
+                     and public.apple_import_events(l, now(), now() + interval '1 day', jsonb_build_array(
+                       jsonb_build_object('id', 'a4', 'title', 'x', 'starts_at', now() + interval '2 hours', 'ends_at', now() + interval '3 hours'))) = 0,
+                     'AP9 a calendar turned off has no events and ignores syncs');
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a2');
+  perform public.update_apple_calendar(h, l, null, '{"enabled": true}');
+  perform pg_temp.as_admin();
+  perform public.apple_import_events(l, now() - interval '1 day', now() + interval '60 days', jsonb_build_array(
+    jsonb_build_object('id', 'a3', 'title', 'Gym', 'starts_at', now() + interval '2 days', 'ends_at', now() + interval '2 days 1 hour')));
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a2');
+  perform public.remove_apple_calendar(h, l);
+  perform pg_temp.as_admin();
+  perform pg_temp.ok(not exists (select 1 from public.calendar_events where source = 'apple' and owner_member_id = dad)
+                     and not exists (select 1 from public.apple_calendar_links where id = l), 'AP9 removing a calendar deletes its events');
+  -- A10 Mom can't touch Dad's calendars; errors are recorded; turning the link off kills it
+  l2 := (select id from public.apple_calendar_links where member_id = dad limit 1);
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
+  begin
+    perform public.update_apple_calendar(h, l2, 'hacked');
+    raise exception 'FAILED: AP10 Mom changed Dad''s calendar';
+  exception when sqlstate 'P0002' then null;
+  end;
+  perform public.remove_apple_calendar(h, l2);
+  perform pg_temp.as_admin();
+  perform pg_temp.ok(exists (select 1 from public.apple_calendar_links where id = l2), 'AP10 Mom can''t remove Dad''s calendar');
+  perform public.apple_sync_failed(l2, 'Apple says this calendar is no longer public');
+  perform pg_temp.ok((select last_error like 'Apple says%' from public.apple_calendar_links where id = l2), 'AP10 sync errors are shown');
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a2');
+  perform public.disable_calendar_feed(h);
+  perform pg_temp.as_admin();
+  perform pg_temp.ok(public.calendar_feed(tok2) is null, 'AP10 turning the link off stops it working');
+  perform internal.kick_apple_sync();
+  delete from public.apple_calendar_links where member_id = dad;
+end $$;
+
 -- demo household is labelled and separate
 do $$
 declare d uuid;
