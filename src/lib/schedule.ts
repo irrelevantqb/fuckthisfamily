@@ -89,3 +89,47 @@ export function nextShift(schedules: RecurringSchedule[], exceptions: ScheduleEx
   }
   return best
 }
+
+export type WeekSeg = {
+  col: number; from: number; to: number; title: string; state: string
+  kind: 'weekly' | 'oneoff'; replaced?: boolean; id: string
+}
+type Block = { id: string; starts_at: string; ends_at: string; state: string; note: string | null }
+
+const plusDays = (date: string, n: number) => {
+  const [y, m, d] = date.split('-').map(Number)
+  return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10)
+}
+
+/**
+ * One real week (Sunday `weekStart`, YYYY-MM-DD) for one person: weekly items active that day (skipped
+ * days left out, overnight ones carried into the next morning) plus one-off times. A weekly item that a
+ * one-off time overlaps on that day is marked `replaced` — the one-off is what happens that day.
+ */
+export function weekLayout(schedules: RecurringSchedule[], exceptions: ScheduleException[], blocks: Block[], weekStart: string, tz: string): WeekSeg[] {
+  const out: WeekSeg[] = []
+  const skipped = (sid: string, date: string) => exceptions.some((e) => e.schedule_id === sid && e.on_date === date)
+  const runs = (s: RecurringSchedule, date: string) =>
+    activeOn(s, date) && s.days_of_week.includes(new Date(date + 'T12:00:00Z').getUTCDay()) && !skipped(s.id, date)
+  for (let col = 0; col < 7; col++) {
+    const date = plusDays(weekStart, col), prev = plusDays(weekStart, col - 1)
+    for (const s of schedules) {
+      const a = toMin(s.start_time), b = toMin(s.end_time), night = b <= a
+      if (runs(s, date)) out.push({ col, from: a, to: night ? 1440 : b, title: s.title, state: s.state, kind: 'weekly', id: s.id })
+      if (night && b > 0 && runs(s, prev)) out.push({ col, from: 0, to: b, title: s.title, state: s.state, kind: 'weekly', id: s.id })
+    }
+    const dayFrom = +new Date(localToIso(date, '00:00', tz)), dayTo = +new Date(localToIso(plusDays(date, 1), '00:00', tz))
+    const len = (dayTo - dayFrom) / 60000
+    for (const k of blocks) {
+      const s = Math.max(+new Date(k.starts_at), dayFrom), e = Math.min(+new Date(k.ends_at), dayTo)
+      if (e <= s) continue
+      out.push({ col, from: Math.round(((s - dayFrom) / 60000) * 1440 / len), to: Math.round(((e - dayFrom) / 60000) * 1440 / len),
+        title: k.note || (k.state === 'available' ? 'Free' : 'Busy'), state: k.state, kind: 'oneoff', id: k.id })
+    }
+  }
+  for (const w of out) {
+    if (w.kind !== 'weekly') continue
+    w.replaced = out.some((o) => o.kind === 'oneoff' && o.col === w.col && o.from < w.to && w.from < o.to)
+  }
+  return out
+}

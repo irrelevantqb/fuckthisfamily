@@ -204,3 +204,9 @@
   - read ahead (1 week–1 year)
 - Synced every 15 minutes by the minutely cron, and right away after adding or changing it ("Sync" / "Sync all now"). Repeats, skipped days and moved meetings are expanded.
 - Events marked "Free" or cancelled in Apple are skipped. Imported events are read-only in Homebase. Removing a calendar deletes its events from Homebase only.
+
+## My schedule: week chart with one-off times
+- The chart shows a real week (Sunday–Saturday, with dates and arrows; "This week" jumps back). It has your weekly items plus your one-off times, such as an imported day plan or time off.
+- A one-off time is drawn on top. A weekly item it overlaps that day is faded ("Replaced that day"), since the one-off is what's happening. Other weeks are unchanged.
+- Tap a one-off time, on the chart, in "One-off times & changes", or in the Calendar's day list or Availability tab, to edit its name, dates, times and state, or remove it. Tap a weekly item to edit it.
+- "+ One-off time" adds one, even without a weekly schedule.

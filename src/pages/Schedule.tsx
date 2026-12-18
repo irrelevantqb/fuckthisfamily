@@ -1,7 +1,7 @@
 import clsx from 'clsx'
 import { useQueryClient } from '@tanstack/react-query'
-import { format } from 'date-fns'
-import { Briefcase, CalendarOff, Clock, Dumbbell, GraduationCap, Plus, Trash2, Trophy, Undo2 } from 'lucide-react'
+import { addDays, format } from 'date-fns'
+import { Briefcase, CalendarOff, ChevronLeft, ChevronRight, Clock, Dumbbell, GraduationCap, Plus, Trophy, Undo2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
@@ -12,8 +12,8 @@ import { useBlocks, useSchedules } from '../lib/queries'
 import { supabase } from '../lib/supabase'
 import { errorMessage, must } from '../lib/errors'
 import { DAY_NAMES, fmtWhen, inTz, localToIso, nowIn, timeLabel, todayStr } from '../lib/time'
-import { dateRangeLabel, endAfter, isOvernight, lastDay, shiftTimes, toMin, weekdaysLabel, weeksBetween, weekSegments } from '../lib/schedule'
-import type { AvailabilityState, Member, RecurringSchedule } from '../lib/types'
+import { dateRangeLabel, endAfter, isOvernight, lastDay, shiftTimes, toMin, weekdaysLabel, weeksBetween, weekLayout } from '../lib/schedule'
+import type { AvailabilityBlock, AvailabilityState, Member, RecurringSchedule, ScheduleException } from '../lib/types'
 
 /** Same rule as the database: yourself; adults for kids and people without a login; admins for anyone. */
 export function canManage(me: Member | null, isAdmin: boolean, m: Member | undefined) {
@@ -43,7 +43,7 @@ export default function SchedulePage() {
   const blocks = useBlocks(hid)
   const invalidate = useInvalidate()
   const today = todayStr(tz)
-  const [sheet, setSheet] = useState<null | { kind: 'shift'; schedule?: RecurringSchedule | null } | { kind: 'day'; schedule: RecurringSchedule } | { kind: 'block' }>(null)
+  const [sheet, setSheet] = useState<null | { kind: 'shift'; schedule?: RecurringSchedule | null } | { kind: 'day'; schedule: RecurringSchedule } | { kind: 'block'; block?: AvailabilityBlock | null }>(null)
 
   if (!person) return null
   const all = (sched.data?.schedules ?? []).filter((s) => s.member_id === person.id && (!s.effective_to || (s.effective_to > today && s.effective_to > s.effective_from)))
@@ -60,15 +60,11 @@ export default function SchedulePage() {
     try { must(await supabase.from('schedule_exceptions').delete().eq('id', id).select()); invalidate(); toast.success('Back on the schedule') }
     catch (e) { toast.error(errorMessage(e)) }
   }
-  async function delBlock(id: string) {
-    try { must(await supabase.from('availability_blocks').delete().eq('id', id).select()); invalidate(); toast.success('Removed') }
-    catch (e) { toast.error(errorMessage(e)) }
-  }
 
   return (
     <div className="pb-8">
       <PageHeader back title={isMe ? 'My schedule' : `${person.display_name}’s schedule`}
-        subtitle="Weekly times you can’t help. The family sees you as busy then." />
+        subtitle="Your weekly times and one-off plans. The family sees you as busy then." />
 
       {people.length > 1 && (
         <div className="no-scrollbar -mx-5 mb-4 flex gap-2 overflow-x-auto px-5 pb-1">
@@ -80,7 +76,8 @@ export default function SchedulePage() {
         </div>
       )}
 
-      <WeekGrid schedules={mine} color={person.color} />
+      <WeekGrid schedules={all} exceptions={sched.data?.exceptions ?? []} blocks={(blocks.data ?? []).filter((b) => b.member_id === person.id)} color={person.color}
+        onBlock={editable ? (b) => setSheet({ kind: 'block', block: b }) : undefined} onWeekly={editable ? (s) => setSheet({ kind: 'shift', schedule: s }) : undefined} />
 
       <SectionTitle action={editable && all.length > 0 && <button className="font-semibold text-ink" onClick={() => setSheet({ kind: 'shift' })}>+ Add</button>}>Every week</SectionTitle>
       {all.length === 0 ? (
@@ -117,18 +114,18 @@ export default function SchedulePage() {
           </List>
         </>
       )}
-      {editable && all.length > 0 && (
-        <div className="mt-3 grid grid-cols-2 gap-2.5">
-          <Button variant="secondary" onClick={() => setSheet({ kind: 'day', schedule: mine[0] ?? all[0] })}>
+      {editable && (
+        <div className={clsx('mt-3 grid gap-2.5', all.length > 0 ? 'grid-cols-2' : 'grid-cols-1')}>
+          {all.length > 0 && <Button variant="secondary" onClick={() => setSheet({ kind: 'day', schedule: mine[0] ?? all[0] })}>
             Change a day
-          </Button>
-          <Button variant="secondary" onClick={() => setSheet({ kind: 'block' })}>Time off</Button>
+          </Button>}
+          <Button variant="secondary" onClick={() => setSheet({ kind: 'block' })}><Plus className="h-4 w-4" />One-off time</Button>
         </div>
       )}
 
       {(exceptions.length > 0 || oneOffs.length > 0) && (
         <>
-          <SectionTitle>Changes coming up</SectionTitle>
+          <SectionTitle>One-off times &amp; changes</SectionTitle>
           <List>
             {exceptions.map((e) => {
               const s = all.find((x) => x.id === e.schedule_id)!
@@ -140,10 +137,10 @@ export default function SchedulePage() {
               )
             })}
             {oneOffs.map((b) => (
-              <ListRow key={b.id} chevron={false} icon={<Clock />}
+              <ListRow key={b.id} chevron={editable} icon={<Clock />} onClick={editable ? () => setSheet({ kind: 'block', block: b }) : undefined}
                 label={b.note || (b.state === 'available' ? 'Free' : 'Busy')}
                 sub={`${fmtWhen(b.starts_at, tz)} – ${format(inTz(b.ends_at, tz), 'h:mm a')}${b.state === 'available' ? ' · free (override)' : ''}`}
-                right={editable && <button aria-label="Remove" onClick={() => delBlock(b.id)} className="rounded-full p-2 text-muted"><Trash2 className="h-4 w-4" /></button>} />
+ />
             ))}
           </List>
         </>
@@ -151,7 +148,7 @@ export default function SchedulePage() {
 
       <ShiftSheet open={sheet?.kind === 'shift'} schedule={sheet?.kind === 'shift' ? sheet.schedule : null} memberId={person.id} onClose={() => setSheet(null)} />
       {sheet?.kind === 'day' && <OneDaySheet schedules={all} initial={sheet.schedule} memberId={person.id} onClose={() => setSheet(null)} />}
-      <BlockSheet open={sheet?.kind === 'block'} memberId={person.id} onClose={() => setSheet(null)} />
+      <BlockSheet open={sheet?.kind === 'block'} memberId={person.id} block={sheet?.kind === 'block' ? sheet.block : null} onClose={() => setSheet(null)} />
     </div>
   )
 }
@@ -163,19 +160,41 @@ function rowSub(s: RecurringSchedule, today: string) {
   return `${weekdaysLabel(s.days_of_week)} · ${shiftTimes(s)}${s.state === 'busy' ? ' · reachable' : ''}${s.location ? ` · ${s.location}` : ''}${range ? ` · ${range}` : ''}`
 }
 
-/** Sun–Sat columns with the shifts drawn as blocks. */
-function WeekGrid({ schedules, color }: { schedules: RecurringSchedule[]; color: string }) {
-  const segs = schedules.flatMap((s) => weekSegments(s).map((g) => ({ ...g, s })))
+/** One real week (Sun–Sat), with the weekly schedule and one-off times drawn as blocks.
+ *  A weekly item that a one-off time overlaps that day is shown faded: the one-off is what happens. */
+function WeekGrid({ schedules, exceptions, blocks, color, onBlock, onWeekly }: {
+  schedules: RecurringSchedule[]; exceptions: ScheduleException[]; blocks: AvailabilityBlock[]; color: string
+  onBlock?: (b: AvailabilityBlock) => void; onWeekly?: (s: RecurringSchedule) => void
+}) {
+  const { tz } = useHH()
+  const today = todayStr(tz)
+  const thisSunday = format(addDays(new Date(today + 'T12:00:00'), -new Date(today + 'T12:00:00').getDay()), 'yyyy-MM-dd')
+  const [week, setWeek] = useState(thisSunday)
+  const shift = (n: number) => setWeek(format(addDays(new Date(week + 'T12:00:00'), n * 7), 'yyyy-MM-dd'))
+  const segs = weekLayout(schedules, exceptions, blocks, week, tz)
   let lo = 7 * 60, hi = 19 * 60
   for (const g of segs) { lo = Math.min(lo, g.from); hi = Math.max(hi, g.to) }
   lo = Math.floor(lo / 60) * 60; hi = Math.ceil(hi / 60) * 60
   const span = hi - lo
-  const H = 220
+  const H = Math.min(420, Math.max(240, (span / 60) * 20))
   const hours = Array.from({ length: span / 60 + 1 }, (_, i) => lo + i * 60).filter((_, i, a) => a.length <= 10 || i % 3 === 0)
+  const dates = WEEK.map((c) => addDays(new Date(week + 'T12:00:00'), c))
+  const label = `${format(dates[0], 'MMM d')} – ${format(dates[6], isSameMonthStr(dates[0], dates[6]) ? 'd' : 'MMM d')}`
   return (
-    <div className="glass rounded-[24px] p-3 pr-2" aria-label="Week view">
+    <div className="glass rounded-[24px] p-3 pr-2" aria-label="Week view" data-testid="week-grid">
+      <div className="mb-2 flex items-center justify-between">
+        <button aria-label="Previous week" onClick={() => shift(-1)} className="rounded-full p-1.5 hover:bg-soft"><ChevronLeft className="h-5 w-5" /></button>
+        <div className="flex items-center gap-2 text-sm font-semibold">
+          <span data-testid="week-label">{label}</span>
+          {week !== thisSunday && <button onClick={() => setWeek(thisSunday)} className="rounded-full bg-soft px-2.5 py-0.5 text-xs font-medium">This week</button>}
+        </div>
+        <button aria-label="Next week" onClick={() => shift(1)} className="rounded-full p-1.5 hover:bg-soft"><ChevronRight className="h-5 w-5" /></button>
+      </div>
       <div className="ml-9 grid grid-cols-7 gap-1 pb-1.5 text-center text-[11px] font-semibold uppercase text-muted">
-        {WEEK.map((d) => <span key={d}>{DAY_NAMES[d].slice(0, 2)}</span>)}
+        {dates.map((d) => {
+          const isToday = format(d, 'yyyy-MM-dd') === today
+          return <span key={d.toISOString()} className="leading-tight">{DAY_NAMES[d.getDay()].slice(0, 2)}<span className={clsx('mx-auto mt-0.5 flex h-5 w-5 items-center justify-center rounded-full text-[11px] normal-case', isToday ? 'bg-accent text-accent-fg' : 'text-ink')}>{d.getDate()}</span></span>
+        })}
       </div>
       <div className="relative flex" style={{ height: H }}>
         <div className="relative w-9 shrink-0 text-[10px] text-muted">
@@ -186,22 +205,40 @@ function WeekGrid({ schedules, color }: { schedules: RecurringSchedule[]; color:
           ))}
         </div>
         <div className="relative grid flex-1 grid-cols-7 gap-1">
-          {WEEK.map((_, col) => (
+          {WEEK.map((col) => (
             <div key={col} className="relative rounded-lg bg-soft">
-              {segs.filter((g) => g.col === col).map((g, i) => (
-                <div key={i} title={`${g.s.title} ${shiftTimes(g.s)}`}
-                  className={clsx('absolute inset-x-0.5 overflow-hidden rounded-md px-0.5 pt-0.5 text-[9px] font-semibold leading-tight text-white', g.s.state === 'busy' && 'opacity-60')}
-                  style={{ top: ((g.from - lo) / span) * H, height: Math.max(10, ((g.to - g.from) / span) * H), background: color }}>
-                  {g.to - g.from >= 90 ? g.s.title : ''}
-                </div>
-              ))}
+              {segs.filter((g) => g.col === col).sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'weekly' ? -1 : 1)).map((g, i) => {
+                const one = g.kind === 'oneoff'
+                const click = one ? (onBlock && (() => { const b = blocks.find((x) => x.id === g.id); if (b) onBlock(b) })) : (onWeekly && (() => { const s = schedules.find((x) => x.id === g.id); if (s) onWeekly(s) }))
+                return (
+                  <button key={i} type="button" title={`${g.title} ${minLabel(g.from)}–${minLabel(g.to)}`} onClick={click || undefined} disabled={!click}
+                    data-kind={g.kind} data-replaced={g.replaced ? '1' : undefined}
+                    className={clsx('absolute overflow-hidden rounded-md px-0.5 pt-0.5 text-left text-[9px] font-semibold leading-tight text-white disabled:cursor-default',
+                      one ? 'inset-x-0 z-10 ring-1 ring-white/70 shadow-sm' : 'inset-x-0.5',
+                      g.replaced && 'opacity-25', !one && g.state === 'busy' && !g.replaced && 'opacity-60')}
+                    style={{
+                      top: ((g.from - lo) / span) * H, height: Math.max(10, ((g.to - g.from) / span) * H),
+                      background: g.state === 'available' ? 'var(--success, #16a34a)' : one ? `color-mix(in srgb, ${color} 70%, var(--ink))` : color,
+                    }}>
+                    {(g.to - g.from) / span * H >= 22 ? g.title : ''}
+                  </button>
+                )
+              })}
             </div>
           ))}
         </div>
       </div>
+      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-[11px] text-muted">
+        <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm" style={{ background: color }} />Every week</span>
+        <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm ring-1 ring-white/70" style={{ background: `color-mix(in srgb, ${color} 70%, var(--ink))` }} />Just that day</span>
+        <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm opacity-25" style={{ background: color }} />Replaced that day</span>
+      </div>
     </div>
   )
 }
+
+const isSameMonthStr = (a: Date, b: Date) => a.getMonth() === b.getMonth()
+const minLabel = (m: number) => timeLabel(`${Math.floor(m / 60) % 24}:${String(m % 60).padStart(2, '0')}`)
 
 export function ShiftSheet({ open, onClose, schedule, memberId }: { open: boolean; onClose: () => void; schedule?: RecurringSchedule | null; memberId: string }) {
   const { hid, tz } = useHH()

@@ -12,22 +12,23 @@ import { useBlocks, useBreaks, useBusy, useEvents, useSchedules, useTasks } from
 import { supabase } from '../lib/supabase'
 import { must, showError } from '../lib/errors'
 import { dayBounds, fmtTime, inTz, nowIn } from '../lib/time'
-import type { CalendarEvent, RecurringSchedule } from '../lib/types'
+import type { AvailabilityBlock, CalendarEvent, RecurringSchedule } from '../lib/types'
+import { canManage } from './Schedule'
 import { repeatLabel, upcomingOccurrences } from '../lib/recurrence'
 import { dateRangeLabel, shiftTimes, weekdaysLabel } from '../lib/schedule'
 import { inScope, SCOPE_OPTIONS, useScope } from '../lib/scope'
 
-type Item = { key: string; start: string; end?: string; title: string; memberId?: string | null; kind: 'event' | 'task' | 'schedule' | 'block' | 'busy'; event?: CalendarEvent; taskId?: string; state?: string; allDay?: boolean; status?: string; repeat?: string | null; upcoming?: boolean; routine?: boolean }
+type Item = { key: string; start: string; end?: string; title: string; memberId?: string | null; kind: 'event' | 'task' | 'schedule' | 'block' | 'busy'; event?: CalendarEvent; taskId?: string; state?: string; allDay?: boolean; status?: string; repeat?: string | null; upcoming?: boolean; routine?: boolean; blockId?: string }
 
 export default function CalendarPage() {
-  const { hid, tz, me, members, memberById } = useHH()
+  const { hid, tz, me, members, memberById, isAdmin } = useHH()
   const [tab, setTab] = useState<'agenda' | 'availability'>('agenda')
   // whose things are drawn on the calendar: 'everyone', or a member (default: me). Remembered on this phone.
   const [whoPick, setWhoPick] = useState(() => localStorage.getItem('homebase:cal-who') ?? 'me')
   const memberFilter = whoPick === 'everyone' ? null : whoPick === 'me' ? me?.id ?? null : members.some((m) => m.id === whoPick) ? whoPick : me?.id ?? null
   const setMemberFilter = (id: string | null) => { const v = id === null ? 'everyone' : id === me?.id ? 'me' : id; setWhoPick(v); localStorage.setItem('homebase:cal-who', v) }
   const [day, setDay] = useState(() => nowIn(tz))
-  const [sheet, setSheet] = useState<null | { kind: 'event'; event?: CalendarEvent | null } | { kind: 'block' } | { kind: 'schedule'; schedule?: RecurringSchedule | null; memberId?: string }>(null)
+  const [sheet, setSheet] = useState<null | { kind: 'event'; event?: CalendarEvent | null } | { kind: 'block'; block?: AvailabilityBlock | null } | { kind: 'schedule'; schedule?: RecurringSchedule | null; memberId?: string }>(null)
 
   // week strip, or the whole month (remembered on this phone)
   const [month, setMonthState] = useState(() => localStorage.getItem('homebase:calendar-month') === '1')
@@ -47,6 +48,7 @@ export default function CalendarPage() {
   const busyQ = useBusy(hid, range.from, range.to)
   const tasksQ = useTasks(hid)
   const breaks = useBreaks(hid).data ?? []
+  const blocksQ = useBlocks(hid)
 
   const focus = memberFilter
   // All / My schedule / Family & routines: for both the calendar and the day list (remembered on this phone)
@@ -61,7 +63,7 @@ export default function CalendarPage() {
     for (const b of busyQ.data ?? []) {
       if (b.source === 'task') continue
       if (b.source === 'event') { if (visible.has(b.source_id)) continue; out.push({ key: 'p' + b.source_id, start: b.starts_at, end: b.ends_at, title: b.title, memberId: b.member_id, kind: 'busy', state: 'busy' }); continue }
-      out.push({ key: b.source + b.source_id + b.starts_at, start: b.starts_at, end: b.ends_at, title: b.title, memberId: b.member_id, kind: b.source === 'schedule' ? 'schedule' : 'block', state: b.state })
+      out.push({ key: b.source + b.source_id + b.starts_at, start: b.starts_at, end: b.ends_at, title: b.title, memberId: b.member_id, kind: b.source === 'schedule' ? 'schedule' : 'block', state: b.state, blockId: b.source === 'block' ? b.source_id : undefined })
     }
     for (const t of tasksQ.data ?? []) {
       if (!t.due_at || t.status === 'cancelled' || t.due_at < range.from || t.due_at >= range.to) continue
@@ -231,6 +233,8 @@ export default function CalendarPage() {
                 )
                 if (i.kind === 'task') return <Link key={i.key} to={`/tasks/${i.taskId}`} className="block active:bg-soft">{body}</Link>
                 if (i.kind === 'event' && !['google', 'apple'].includes(i.event?.source ?? '')) return <button key={i.key} className="block w-full text-left active:bg-soft" onClick={() => setSheet({ kind: 'event', event: i.event })}>{body}</button>
+                const blk = i.kind === 'block' ? blocksQ.data?.find((b) => b.id === i.blockId) : undefined
+                if (blk && canManage(me, isAdmin, memberById(blk.member_id))) return <button key={i.key} className="block w-full text-left active:bg-soft" onClick={() => setSheet({ kind: 'block', block: blk })}>{body}</button>
                 if (i.kind === 'schedule' && i.memberId) return <Link key={i.key} to={`/schedule/${i.memberId}`} className="block active:bg-soft">{body}</Link>
                 return <div key={i.key}>{body}</div>
               })}
@@ -238,17 +242,17 @@ export default function CalendarPage() {
           )}
         </>
       ) : (
-        <AvailabilityTab onAddBlock={() => setSheet({ kind: 'block' })} onEditSchedule={(s, memberId) => setSheet({ kind: 'schedule', schedule: s, memberId })} />
+        <AvailabilityTab onAddBlock={() => setSheet({ kind: 'block' })} onEditBlock={(b) => setSheet({ kind: 'block', block: b })} onEditSchedule={(s, memberId) => setSheet({ kind: 'schedule', schedule: s, memberId })} />
       )}
 
       <EventSheet open={sheet?.kind === 'event'} event={sheet?.kind === 'event' ? sheet.event : null} defaultDate={format(day, 'yyyy-MM-dd')} onClose={() => setSheet(null)} />
-      <BlockSheet open={sheet?.kind === 'block'} defaultDate={format(day, 'yyyy-MM-dd')} onClose={() => setSheet(null)} />
+      <BlockSheet open={sheet?.kind === 'block'} block={sheet?.kind === 'block' ? sheet.block : null} defaultDate={format(day, 'yyyy-MM-dd')} onClose={() => setSheet(null)} />
       <ScheduleSheet open={sheet?.kind === 'schedule'} schedule={sheet?.kind === 'schedule' ? sheet.schedule : null} memberId={sheet?.kind === 'schedule' ? sheet.memberId : undefined} onClose={() => setSheet(null)} />
     </div>
   )
 }
 
-function AvailabilityTab({ onAddBlock, onEditSchedule }: { onAddBlock: () => void; onEditSchedule: (s: RecurringSchedule | null, memberId?: string) => void }) {
+function AvailabilityTab({ onAddBlock, onEditBlock, onEditSchedule }: { onAddBlock: () => void; onEditBlock: (b: AvailabilityBlock) => void; onEditSchedule: (s: RecurringSchedule | null, memberId?: string) => void }) {
   const { hid, tz, members, me, isAdmin } = useHH()
   const qc = useQueryClient()
   const sched = useSchedules(hid)
@@ -310,7 +314,7 @@ function AvailabilityTab({ onAddBlock, onEditSchedule }: { onAddBlock: () => voi
               {mb.map((b) => (
                 <div key={b.id} className="flex items-center gap-2 rounded-2xl p-2 ring-1 ring-line">
                   <Badge tone={b.state === 'available' ? 'green' : b.state === 'busy' ? 'amber' : 'red'}>{b.state === 'available' ? 'Available (override)' : b.state}</Badge>
-                  <span className="min-w-0 flex-1 text-sm">{format(inTz(b.starts_at, tz), 'EEE MMM d, h:mm a')} – {format(inTz(b.ends_at, tz), 'h:mm a')}{b.note && <span className="muted"> · {b.note}</span>}</span>
+                  <span role={canManage(m.id) ? 'button' : undefined} onClick={canManage(m.id) ? () => onEditBlock(b) : undefined} className={clsx('min-w-0 flex-1 text-sm', canManage(m.id) && 'cursor-pointer')}>{format(inTz(b.starts_at, tz), 'EEE MMM d, h:mm a')} – {format(inTz(b.ends_at, tz), 'h:mm a')}{b.note && <span className="muted"> · {b.note}</span>}</span>
                   {canManage(m.id) && <button aria-label="Remove block" className="p-2 text-muted hover:text-red-600" onClick={() => delBlock(b.id)}><Trash2 className="h-4 w-4" /></button>}
                 </div>
               ))}

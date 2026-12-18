@@ -5,8 +5,8 @@ import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { supabase } from '../lib/supabase'
 import { errorMessage, isConflict, must } from '../lib/errors'
-import { DAY_NAMES, fmtTime, isoToLocalParts, localToIso, nowIn, todayStr } from '../lib/time'
-import type { AvailabilityState, CalendarEvent, Commitment, RecurringSchedule } from '../lib/types'
+import { DAY_NAMES, fmtTime, inTz, isoToLocalParts, localToIso, nowIn, todayStr } from '../lib/time'
+import type { AvailabilityBlock, AvailabilityState, CalendarEvent, Commitment, RecurringSchedule } from '../lib/types'
 import { useHH } from '../app/household'
 import { Button, Chip, Field, Sheet, Toggle } from './ui'
 
@@ -138,26 +138,48 @@ export function EventSheet({ open, onClose, event, defaultDate }: { open: boolea
   )
 }
 
-export function BlockSheet({ open, onClose, memberId, defaultDate }: { open: boolean; onClose: () => void; memberId?: string; defaultDate?: string }) {
+export function BlockSheet({ open, onClose, memberId, defaultDate, block }: { open: boolean; onClose: () => void; memberId?: string; defaultDate?: string; block?: AvailabilityBlock | null }) {
   const { hid, tz, members, me } = useHH()
   const invalidate = useInvalidateCalendar()
   const [f, setF] = useState({ member: '', date: '', start: '13:00', endDate: '', end: '17:00', state: 'unavailable' as AvailabilityState, note: '' })
   const [busy, setBusy] = useState(false)
   useEffect(() => {
-    if (open) { const d = defaultDate || todayStr(tz); setF({ member: memberId ?? me?.id ?? '', date: d, start: '13:00', endDate: d, end: '17:00', state: 'unavailable', note: '' }) }
-  }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
+    if (!open) return
+    if (block) {
+      const s = inTz(block.starts_at, tz), e = inTz(block.ends_at, tz)
+      setF({ member: block.member_id, date: format(s, 'yyyy-MM-dd'), start: format(s, 'HH:mm'), endDate: format(e, 'yyyy-MM-dd'), end: format(e, 'HH:mm'), state: block.state, note: block.note ?? '' })
+      return
+    }
+    const d = defaultDate || todayStr(tz); setF({ member: memberId ?? me?.id ?? '', date: d, start: '13:00', endDate: d, end: '17:00', state: 'unavailable', note: '' })
+  }, [open, block?.id]) // eslint-disable-line react-hooks/exhaustive-deps
   const from = f.date ? localToIso(f.date, f.start, tz) : null
   const to = f.endDate ? localToIso(f.endDate, f.end, tz) : null
   async function save() {
     if (!from || !to || to <= from) { toast.error('The end must be after the start.'); return }
     setBusy(true)
     try {
-      must(await supabase.from('availability_blocks').insert({ household_id: hid, member_id: f.member, starts_at: from, ends_at: to, state: f.state, note: f.note || null }).select())
-      invalidate(); toast.success(f.state === 'available' ? 'Marked as available' : 'Time blocked'); onClose()
+      if (block) {
+        must(await supabase.from('availability_blocks').update({ member_id: f.member, starts_at: from, ends_at: to, state: f.state, note: f.note || null }).eq('id', block.id).select())
+        invalidate(); toast.success('Saved'); onClose()
+      } else {
+        must(await supabase.from('availability_blocks').insert({ household_id: hid, member_id: f.member, starts_at: from, ends_at: to, state: f.state, note: f.note || null }).select())
+        invalidate(); toast.success(f.state === 'available' ? 'Marked as available' : 'Time blocked'); onClose()
+      }
     } catch (e) { toast.error(errorMessage(e)) } finally { setBusy(false) }
   }
+  async function remove() {
+    if (!block || !confirm('Remove this time?')) return
+    setBusy(true)
+    try { must(await supabase.from('availability_blocks').delete().eq('id', block.id).select()); invalidate(); toast.success('Removed'); onClose() }
+    catch (e) { toast.error(errorMessage(e)) } finally { setBusy(false) }
+  }
   return (
-    <Sheet open={open} onClose={onClose} title="Block out time" footer={<Button className="w-full" onClick={save} loading={busy}>Save</Button>}>
+    <Sheet open={open} onClose={onClose} title={block ? 'Edit time' : 'Block out time'} footer={
+      <div className="flex gap-2">
+        {block && <Button variant="danger" onClick={remove} disabled={busy}>Remove</Button>}
+        <Button className="flex-1" onClick={save} loading={busy}>Save</Button>
+      </div>
+    }>
       <Field label="Who">
         <select className="input" value={f.member} onChange={(e) => setF({ ...f, member: e.target.value })}>
           {members.map((m) => <option key={m.id} value={m.id}>{m.display_name}</option>)}
@@ -176,7 +198,7 @@ export function BlockSheet({ open, onClose, memberId, defaultDate }: { open: boo
         <Field label="Until"><input type="date" className="input" value={f.endDate} onChange={(e) => setF({ ...f, endDate: e.target.value })} /></Field>
         <Field label="Time"><input type="time" className="input" value={f.end} onChange={(e) => setF({ ...f, end: e.target.value })} /></Field>
       </div>
-      <Field label="Note (optional)"><input className="input" value={f.note} placeholder="Work, doctor, gym…" onChange={(e) => setF({ ...f, note: e.target.value })} /></Field>
+      <Field label="What is it? (optional)"><input className="input" value={f.note} placeholder="Work, doctor, gym…" onChange={(e) => setF({ ...f, note: e.target.value })} /></Field>
     </Sheet>
   )
 }
