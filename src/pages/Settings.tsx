@@ -8,6 +8,7 @@ import { Avatar, Badge, Button, Card, Field, List, ListRow, PageHeader, SectionT
 import { PetSheet } from './Dog'
 import CalendarSettings from './CalendarSettings'
 import AppleCalendarSettings from './AppleCalendarSettings'
+import LunarSettings from './LunarSettings'
 import { PhotoPicker } from '../components/photo'
 import { useOpenChat } from './Chat'
 import { supabase } from '../lib/supabase'
@@ -29,6 +30,7 @@ export default function SettingsPage() {
       <Route path="install" element={<Install />} />
       <Route path="calendar" element={<CalendarSettings />} />
       <Route path="apple" element={<AppleCalendarSettings />} />
+      <Route path="lunar" element={<LunarSettings />} />
     </Routes>
   )
 }
@@ -53,6 +55,7 @@ function Menu() {
         <ListRow to="/schedule" icon={<Briefcase />} label="My schedule" sub="Work, school — your weekly hours" />
         <ListRow to="/settings/calendar" icon={<CalendarClock />} label="Google Calendar" sub="Show when you’re busy; your tasks in Google" />
         <ListRow to="/settings/apple" icon={<CalendarSync />} label="Apple Calendar" sub="Homebase on your iPhone; your iCloud calendars here" />
+        <ListRow to="/settings/lunar" icon={<Moon />} label="Lunar calendar" sub="Âm lịch dates, Tết, giỗ reminders" />
         <ListRow to="/settings/family" icon={<Users />} label="Family" sub="Members, kids, invites, pets" />
         <ListRow to="/settings/household" icon={<Home />} label="Household" sub={isAdmin ? 'Time zone, potty timer, reminders' : 'View household settings'} />
         <ListRow to="/deleted" icon={<Trash2 />} label="Recently deleted" sub="Bring back deleted tasks and routines" />

@@ -236,3 +236,8 @@
 - **7 PM the day before**, the person with a clash tomorrow gets one push ("Ask someone to cover?"), and whoever set up a routine with no one tomorrow gets one push listing them.
 - **Sunday 6 PM**, everyone with an account gets "Your week ahead": breaks (and who's off), their number of tasks and routine days, their busiest day (4+ hours), their clashes, and routine days with no one.
 - Both can be turned off in Settings → Notifications (with a preview of the week ahead).
+
+## Lunar calendar: âm lịch dates, Tết, giỗ (Settings → Lunar calendar)
+- **Show lunar dates** (on by default, per phone): small âm lịch day numbers under every date on the calendar ("1/12" on the first of a lunar month), and the lunar date next to the day's title. Computed for Vietnam's time zone, like a Vietnamese calendar.
+- Lunar holidays appear as a banner on their day (and in red on the calendar): Giao thừa, Tết (Mùng 1–3), Rằm tháng Giêng, Tết Hàn Thực, Giỗ Tổ Hùng Vương, Phật Đản, Tết Đoan Ngọ, Vu Lan, Trung Thu, Ông Công Ông Táo.
+- **Giỗ & yearly lunar dates:** add a name and the lunar day/month, or pick a solar date and it's converted (handy if you know the date someone passed away). It shows on the right day every year (day 30 in a 29-day month is kept on day 29), and everyone with an account gets a push at 8 AM on the day and, if chosen, 1/3/7/14 days before. Tap it on the calendar to edit.

@@ -1633,6 +1633,34 @@ begin
   delete from public.recurring_schedules where id = sch;
 end $$;
 
+-- LU giỗ / lunar anniversaries
+do $$
+declare h uuid := pg_temp.g('h'); mom uuid := pg_temp.g('mom'); a uuid; d date;
+begin
+  d := (now() at time zone internal.household_tz(h))::date;
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a2');
+  insert into public.lunar_anniversaries (household_id, title, lunar_month, lunar_day, remind_days, dates, created_by_member_id)
+  values (h, 'Giỗ ông nội', 3, 10, 3, array[d + 3, d + 368], pg_temp.g('dad')) returning id into a;
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000b1');
+  perform pg_temp.ok(not exists (select 1 from public.lunar_anniversaries where id = a), 'LU1 outsiders can''t see it');
+  begin
+    insert into public.lunar_anniversaries (household_id, title, lunar_month, lunar_day, created_by_member_id) values (h, 'x', 1, 1, null);
+    raise exception 'FAILED: LU1 outsider added one';
+  exception when insufficient_privilege then null;
+  end;
+  perform pg_temp.as_admin();
+  perform internal.lunar_reminders_for(h, d);
+  perform internal.lunar_reminders_for(h, d);
+  perform pg_temp.ok((select count(*) from public.scheduled_notifications where kind = 'lunar_reminder' and target_member_id = mom
+                      and payload ->> 'title' = 'Giỗ ông nội in 3 days') = 1, 'LU2 everyone hears 3 days before, once');
+  perform internal.lunar_reminders_for(h, d + 1);
+  perform pg_temp.ok((select count(*) from public.scheduled_notifications where kind = 'lunar_reminder' and target_member_id = mom) = 1, 'LU2 nothing on other days');
+  perform internal.lunar_reminders_for(h, d + 3);
+  perform pg_temp.ok((select count(*) from public.scheduled_notifications where kind = 'lunar_reminder' and target_member_id = mom
+                      and payload ->> 'title' = 'Today: Giỗ ông nội' and payload ->> 'body' like '%10/3 âm lịch%') = 1, 'LU2 and on the day');
+  delete from public.lunar_anniversaries where id = a;
+end $$;
+
 -- overdue + briefings run without AI and without errors
 do $$
 declare h uuid := pg_temp.g('h'); t uuid; b record;

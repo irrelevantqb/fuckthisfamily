@@ -11,6 +11,8 @@ import { DAY_NAMES, dayBounds, fmtTime, inTz, localToIso, nowIn, timeLabel } fro
 import type { AvailabilityBlock, CalendarEvent, RecurringSchedule, RoutineBreak } from '../lib/types'
 import { breakSummary } from '../lib/breaks'
 import { BreakSheet } from '../components/breaks'
+import { LunarSheet, useLunarAnniversaries, useLunarDisplay, type LunarAnniversary } from '../components/lunar'
+import { lunarHolidays, lunarLabel, lunarShort, lunarYearly, toLunar } from '../lib/lunar'
 import { canManage } from './Schedule'
 import { repeatLabel, upcomingOccurrences } from '../lib/recurrence'
 import { minRange, weekLoads } from '../lib/schedule'
@@ -27,6 +29,20 @@ export default function CalendarPage() {
   const setMemberFilter = (id: string | null) => { const v = id === null ? 'everyone' : id === me?.id ? 'me' : id; setWhoPick(v); localStorage.setItem('homebase:cal-who', v) }
   const [day, setDay] = useState(() => nowIn(tz))
   const [breakSheet, setBreakSheet] = useState<RoutineBreak | null>(null)
+  const [lunarSheet, setLunarSheet] = useState<LunarAnniversary | null>(null)
+  const [showLunar] = useLunarDisplay()
+  const lunarList = useLunarAnniversaries(hid).data
+  const yr = day.getFullYear()
+  /** giỗ by solar date, for the years around the one shown */
+  const gioByDate = useMemo(() => {
+    const m = new Map<string, LunarAnniversary[]>()
+    for (const a of lunarList ?? []) for (const y of [yr - 1, yr, yr + 1]) for (const d of lunarYearly(a.lunar_day, a.lunar_month, y)) m.set(d, [...(m.get(d) ?? []), a])
+    return m
+  }, [lunarList, yr])
+  const lunarMark = (d: Date) => {
+    const k = format(d, 'yyyy-MM-dd'), l = toLunar(k)
+    return { l, text: lunarShort(l), special: gioByDate.has(k) || lunarHolidays(k, l).length > 0 }
+  }
   const [sheet, setSheet] = useState<null | { kind: 'event'; event?: CalendarEvent | null } | { kind: 'block'; block?: AvailabilityBlock | null } | { kind: 'schedule'; schedule?: RecurringSchedule | null; memberId?: string }>(null)
 
   // week strip, or the whole month (remembered on this phone)
@@ -154,6 +170,7 @@ export default function CalendarPage() {
                       className={clsx('flex min-h-[86px] min-w-0 flex-col items-stretch gap-0.5 border-b border-line px-0.5 pb-1 pt-1 text-left', !inMonth && 'opacity-40', sel && 'bg-soft')}>
                       <span className={clsx('mx-auto flex h-7 w-7 items-center justify-center rounded-full text-[15px] font-semibold tabular-nums',
                         today ? 'bg-accent text-accent-fg' : sel ? 'ring-2 ring-accent' : '', off && !today && 'text-muted')}>{format(d, 'd')}</span>
+                      {showLunar && (() => { const lm = lunarMark(d); return <span data-testid="lunar-cell" className={clsx('-mt-0.5 text-center text-[9.5px] leading-none tabular-nums', lm.special ? 'font-semibold text-red-500' : 'text-muted')}>{lm.text}</span> })()}
                       {list.slice(0, 3).map((i) => {
                         const c = memberById(i.memberId)?.color ?? 'var(--accent)'
                         return (
@@ -186,6 +203,7 @@ export default function CalendarPage() {
                   <button key={d.toISOString()} onClick={() => setDay(d)} className={clsx('flex min-h-[68px] flex-col items-center justify-center gap-1 rounded-full transition', sel ? 'bg-accent text-accent-fg' : 'hover:bg-soft')}>
                     <span className={clsx('text-[11px] font-medium', !sel && 'text-muted')}>{format(d, 'EEEEE')}</span>
                     <span className={clsx('text-[17px] font-semibold', today && !sel && 'underline decoration-2 underline-offset-4')}>{format(d, 'd')}</span>
+                    {showLunar && (() => { const lm = lunarMark(d); return <span className={clsx('-mt-1 text-[10px] leading-none tabular-nums', lm.special ? 'font-semibold' : 'opacity-60', lm.special && !sel && 'text-red-500')}>{lm.text}</span> })()}
                     <span className={clsx('flex h-1 gap-0.5', breaks.some((b) => format(d, 'yyyy-MM-dd') >= b.starts_on && format(d, 'yyyy-MM-dd') <= b.ends_on) && 'opacity-40')}>{Array.from({ length: Math.min(count, 3) }).map((_, i) => <span key={i} className={clsx('h-1 w-1 rounded-full', sel ? 'bg-accent-fg' : 'bg-accent')} />)}</span>
                   </button>
                 )
@@ -201,7 +219,20 @@ export default function CalendarPage() {
             {members.filter((m) => m.id !== me?.id).map((m) => <Chip key={m.id} color={m.color} active={memberFilter === m.id} onClick={() => setMemberFilter(m.id)}>{m.display_name}</Chip>)}
           </div>}
 
-          <h2 className="font-display mb-3 px-1 text-[20px] font-normal">{format(day, 'EEEE, MMMM d')}</h2>
+          <h2 className="font-display mb-3 px-1 text-[20px] font-normal">{format(day, 'EEEE, MMMM d')}{showLunar && <span className="ml-2 align-middle font-sans text-[13px] text-muted" data-testid="lunar-day">{lunarLabel(toLunar(format(day, 'yyyy-MM-dd')))}</span>}</h2>
+          {showLunar && lunarHolidays(format(day, 'yyyy-MM-dd')).map((h) => (
+            <div key={h.name} className={clsx('mb-3 flex items-center gap-2.5 rounded-[20px] px-4 py-2.5 text-sm', h.big ? 'bg-red-500/10 text-red-600' : 'bg-soft')} data-testid="lunar-holiday">
+              <span aria-hidden>🏮</span><span className="font-medium">{h.name}</span>
+            </div>
+          ))}
+          {(gioByDate.get(format(day, 'yyyy-MM-dd')) ?? []).map((a) => (
+            <button key={a.id} type="button" onClick={() => setLunarSheet(a)} data-testid="gio-banner"
+              className="mb-3 flex w-full items-center gap-2.5 rounded-[20px] bg-soft px-4 py-2.5 text-left text-sm active:scale-[.99]">
+              <span aria-hidden>🕯️</span><span className="font-medium">{a.title}</span>
+              <span className="min-w-0 flex-1 truncate text-muted">· {a.lunar_day}/{a.lunar_month} âm lịch{a.note ? ` · ${a.note}` : ''}</span>
+              <ChevronRight className="h-4 w-4 shrink-0 text-muted" />
+            </button>
+          ))}
           {breaks.filter((b) => format(day, 'yyyy-MM-dd') >= b.starts_on && format(day, 'yyyy-MM-dd') <= b.ends_on).map((b) => (
             <button key={b.id} type="button" disabled={me?.kind !== 'adult'} onClick={() => setBreakSheet(b)} data-testid="break-banner"
               className="mb-3 flex w-full items-center gap-2.5 rounded-[20px] bg-soft px-4 py-2.5 text-left text-sm enabled:active:scale-[.99] disabled:cursor-default">
@@ -254,6 +285,7 @@ export default function CalendarPage() {
       <BlockSheet open={sheet?.kind === 'block'} block={sheet?.kind === 'block' ? sheet.block : null} defaultDate={format(day, 'yyyy-MM-dd')} onClose={() => setSheet(null)} />
       <ScheduleSheet open={sheet?.kind === 'schedule'} schedule={sheet?.kind === 'schedule' ? sheet.schedule : null} memberId={sheet?.kind === 'schedule' ? sheet.memberId : undefined} onClose={() => setSheet(null)} />
       <BreakSheet open={!!breakSheet} initial={breakSheet} onClose={() => setBreakSheet(null)} />
+      <LunarSheet open={!!lunarSheet} initial={lunarSheet} onClose={() => setLunarSheet(null)} />
     </div>
   )
 }
