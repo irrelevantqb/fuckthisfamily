@@ -133,3 +133,53 @@ export function weekLayout(schedules: RecurringSchedule[], exceptions: ScheduleE
   }
   return out
 }
+
+/** Join pieces that touch or nearly touch (gap ≤ `gap` minutes) into calm blocks. */
+export function mergeSegs(segs: { from: number; to: number }[], gap = 15) {
+  const out: { from: number; to: number }[] = []
+  for (const s of [...segs].sort((a, b) => a.from - b.from)) {
+    const last = out[out.length - 1]
+    if (last && s.from - last.to <= gap) last.to = Math.max(last.to, s.to)
+    else out.push({ from: s.from, to: s.to })
+  }
+  return out
+}
+
+export type DayLoad = { mins: number; items: { from: number; to: number; title: string; source: string; sourceId: string }[]; free: [number, number][] }
+type BusyLike = { member_id: string; source: string; source_id: string; title: string; starts_at: string; ends_at: string; state: string }
+
+/**
+ * Per person, per day of the week starting `weekStart` (Sunday, YYYY-MM-DD): busy minutes (overlaps counted
+ * once), what they are, and free windows of an hour or more between 7 AM and 10 PM.
+ */
+export function weekLoads(rows: BusyLike[], weekStart: string, tz: string): Record<string, DayLoad[]> {
+  const out: Record<string, DayLoad[]> = {}
+  for (let col = 0; col < 7; col++) {
+    const date = plusDays(weekStart, col)
+    const dayFrom = +new Date(localToIso(date, '00:00', tz)), dayTo = +new Date(localToIso(plusDays(date, 1), '00:00', tz))
+    const scale = 1440 / ((dayTo - dayFrom) / 60000)
+    for (const r of rows) {
+      if (r.state === 'available') continue
+      const s = Math.max(+new Date(r.starts_at), dayFrom), e = Math.min(+new Date(r.ends_at), dayTo)
+      if (e <= s) continue
+      const days = (out[r.member_id] ??= Array.from({ length: 7 }, () => ({ mins: 0, items: [], free: [] })))
+      days[col].items.push({ from: Math.round((s - dayFrom) / 60000 * scale), to: Math.round((e - dayFrom) / 60000 * scale), title: r.title, source: r.source, sourceId: r.source_id })
+    }
+  }
+  for (const days of Object.values(out)) for (const d of days) {
+    d.items.sort((a, b) => a.from - b.from)
+    const merged = mergeSegs(d.items, 0)
+    d.mins = merged.reduce((t, m) => t + m.to - m.from, 0)
+    let t = 7 * 60
+    for (const m of merged) { if (m.from - t >= 60 && m.from <= 22 * 60) d.free.push([t, Math.min(m.from, 22 * 60)]); t = Math.max(t, m.to) }
+    if (22 * 60 - t >= 60) d.free.push([t, 22 * 60])
+  }
+  return out
+}
+
+/** "2:30 – 4:30 PM", "11 AM – 1:30 PM" from minutes after midnight (1440 = midnight). */
+export function minRange(from: number, to: number) {
+  const part = (m: number) => { m = m % 1440; const h = Math.floor(m / 60), mm = m % 60; return { t: `${h % 12 || 12}${mm ? ':' + String(mm).padStart(2, '0') : ''}`, ap: h < 12 ? 'AM' : 'PM' } }
+  const a = part(from), b = part(to)
+  return a.ap === b.ap ? `${a.t} – ${b.t} ${b.ap}` : `${a.t} ${a.ap} – ${b.t} ${b.ap}`
+}

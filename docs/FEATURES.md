@@ -205,8 +205,13 @@
 - Synced every 15 minutes by the minutely cron, and right away after adding or changing it ("Sync" / "Sync all now"). Repeats, skipped days and moved meetings are expanded.
 - Events marked "Free" or cancelled in Apple are skipped. Imported events are read-only in Homebase. Removing a calendar deletes its events from Homebase only.
 
-## My schedule: week chart with one-off times
-- The chart shows a real week (Sunday–Saturday, with dates and arrows; "This week" jumps back). It has your weekly items plus your one-off times, such as an imported day plan or time off.
-- A one-off time is drawn on top. A weekly item it overlaps that day is faded ("Replaced that day"), since the one-off is what's happening. Other weeks are unchanged.
-- Tap a one-off time, on the chart, in "One-off times & changes", or in the Calendar's day list or Availability tab, to edit its name, dates, times and state, or remove it. Tap a weekly item to edit it.
+## My schedule: calm week chart + day list
+- The chart shows a real week (Sunday–Saturday, with dates and arrows; "This week" jumps back) with your weekly items and one-off times (an imported day plan, time off).
+- Blocks have no words and one color; plans that are back to back (or within 15 minutes) merge into one calm block.
+- Tap a day (today is picked first) to list its plans below the chart: time, name, and "every week" / "just this day". A weekly item that a one-off time overlaps that day is listed faded as "replaced" and left out of the blocks; other weeks are unchanged.
+- Tap an item in the list, in "One-off times & changes", or in the Calendar's day list or Availability tab to edit it or remove it.
 - "+ One-off time" adds one, even without a weekly schedule.
+
+## Availability: week at a glance
+- Calendar → Availability shows a grid: one row per person, one column per day of the week (arrows and "This week" to move). Each cell shows that person's busy hours that day ("7.5h"); darker means busier, "–" means nothing planned. Overlapping plans count once; "available" overrides don't count.
+- Tap a cell to see that person's day below: each plan with its time and kind (weekly, one-off, event, task) and the free windows of an hour or more between 7 AM and 10 PM ("Free 7 AM – 2:30 PM, after 10 PM"). Tap a one-off time to edit it; "Open schedule" goes to their full schedule.

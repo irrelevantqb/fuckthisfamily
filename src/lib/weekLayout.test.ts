@@ -33,3 +33,33 @@ describe('weekLayout', () => {
     expect(segs.filter((s) => s.kind === 'oneoff').map((s) => [s.col, s.from, s.to, s.title])).toEqual([[1, 1320, 1440, 'Busy'], [2, 0, 120, 'Busy']])
   })
 })
+
+import { mergeSegs, weekLoads } from './schedule'
+describe('mergeSegs', () => {
+  it('joins back-to-back pieces', () => {
+    expect(mergeSegs([{ from: 495, to: 510 }, { from: 510, to: 540 }, { from: 540, to: 660 }, { from: 1020, to: 1380 }, { from: 1005, to: 1010 }]))
+      .toEqual([{ from: 495, to: 660 }, { from: 1005, to: 1380 }])
+  })
+})
+describe('weekLoads', () => {
+  const row = (m: string, s: string, e: string, title = 'x', state = 'busy') => ({ member_id: m, source: 'block', source_id: title, title, starts_at: s, ends_at: e, state })
+  it('busy hours per day count overlaps once, skip "available", and list free windows', () => {
+    const w = weekLoads([
+      row('qb', '2026-12-18T16:15:00Z', '2026-12-18T19:00:00Z', 'Gym'), // Fri 8:15–11 AM
+      row('qb', '2026-12-18T18:00:00Z', '2026-12-18T22:00:00Z', 'Lights'), // Fri 10 AM–2 PM (overlaps)
+      row('qb', '2026-12-17T20:00:00Z', '2026-12-17T21:00:00Z', 'Off', 'available'),
+    ], '2026-12-13', TZ)
+    expect(w.qb[5].mins).toBe(345) // 8:15 AM – 2 PM
+    expect(w.qb[5].items.map((i) => i.title)).toEqual(['Gym', 'Lights'])
+    expect(w.qb[5].free).toEqual([[420, 495], [840, 1320]])
+    expect(w.qb[4].mins).toBe(0)
+  })
+})
+import { minRange } from './schedule'
+describe('minRange', () => {
+  it('short labels', () => {
+    expect(minRange(870, 990)).toBe('2:30 – 4:30 PM')
+    expect(minRange(660, 810)).toBe('11 AM – 1:30 PM')
+    expect(minRange(1020, 1440)).toBe('5 PM – 12 AM')
+  })
+})

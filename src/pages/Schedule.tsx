@@ -12,7 +12,7 @@ import { useBlocks, useSchedules } from '../lib/queries'
 import { supabase } from '../lib/supabase'
 import { errorMessage, must } from '../lib/errors'
 import { DAY_NAMES, fmtWhen, inTz, localToIso, nowIn, timeLabel, todayStr } from '../lib/time'
-import { dateRangeLabel, endAfter, isOvernight, lastDay, shiftTimes, toMin, weekdaysLabel, weeksBetween, weekLayout } from '../lib/schedule'
+import { dateRangeLabel, endAfter, isOvernight, lastDay, shiftTimes, toMin, weekdaysLabel, weeksBetween, weekLayout, mergeSegs, minRange } from '../lib/schedule'
 import type { AvailabilityBlock, AvailabilityState, Member, RecurringSchedule, ScheduleException } from '../lib/types'
 
 /** Same rule as the database: yourself; adults for kids and people without a login; admins for anyone. */
@@ -160,8 +160,9 @@ function rowSub(s: RecurringSchedule, today: string) {
   return `${weekdaysLabel(s.days_of_week)} · ${shiftTimes(s)}${s.state === 'busy' ? ' · reachable' : ''}${s.location ? ` · ${s.location}` : ''}${range ? ` · ${range}` : ''}`
 }
 
-/** One real week (Sun–Sat), with the weekly schedule and one-off times drawn as blocks.
- *  A weekly item that a one-off time overlaps that day is shown faded: the one-off is what happens. */
+/** One real week (Sun–Sat) drawn calmly: each day's plans merge into plain blocks with no words
+ *  (back-to-back items become one). Tap a day to list its plans below; a weekly item that a one-off
+ *  time overlaps that day is listed faded as "replaced" and left out of the blocks. */
 function WeekGrid({ schedules, exceptions, blocks, color, onBlock, onWeekly }: {
   schedules: RecurringSchedule[]; exceptions: ScheduleException[]; blocks: AvailabilityBlock[]; color: string
   onBlock?: (b: AvailabilityBlock) => void; onWeekly?: (s: RecurringSchedule) => void
@@ -170,8 +171,13 @@ function WeekGrid({ schedules, exceptions, blocks, color, onBlock, onWeekly }: {
   const today = todayStr(tz)
   const thisSunday = format(addDays(new Date(today + 'T12:00:00'), -new Date(today + 'T12:00:00').getDay()), 'yyyy-MM-dd')
   const [week, setWeek] = useState(thisSunday)
-  const shift = (n: number) => setWeek(format(addDays(new Date(week + 'T12:00:00'), n * 7), 'yyyy-MM-dd'))
+  const shift = (n: number) => { setWeek(format(addDays(new Date(week + 'T12:00:00'), n * 7), 'yyyy-MM-dd')); setSel(null) }
   const segs = weekLayout(schedules, exceptions, blocks, week, tz)
+  const [picked, setSel] = useState<number | null>(null)
+  const todayCol = WEEK.find((c) => format(addDays(new Date(week + 'T12:00:00'), c), 'yyyy-MM-dd') === today)
+  const selCol = picked ?? todayCol ?? (segs.length ? Math.min(...segs.map((g) => g.col)) : 0)
+  const daySegs = segs.filter((g) => g.col === selCol).sort((a, b) => a.from - b.from || (a.kind === 'oneoff' ? -1 : 1))
+  const dayCalm = mergeSegs(daySegs.filter((g) => !g.replaced))
   let lo = 7 * 60, hi = 19 * 60
   for (const g of segs) { lo = Math.min(lo, g.from); hi = Math.max(hi, g.to) }
   lo = Math.floor(lo / 60) * 60; hi = Math.ceil(hi / 60) * 60
@@ -186,7 +192,7 @@ function WeekGrid({ schedules, exceptions, blocks, color, onBlock, onWeekly }: {
         <button aria-label="Previous week" onClick={() => shift(-1)} className="rounded-full p-1.5 hover:bg-soft"><ChevronLeft className="h-5 w-5" /></button>
         <div className="flex items-center gap-2 text-sm font-semibold">
           <span data-testid="week-label">{label}</span>
-          {week !== thisSunday && <button onClick={() => setWeek(thisSunday)} className="rounded-full bg-soft px-2.5 py-0.5 text-xs font-medium">This week</button>}
+          {week !== thisSunday && <button onClick={() => { setWeek(thisSunday); setSel(null) }} className="rounded-full bg-soft px-2.5 py-0.5 text-xs font-medium">This week</button>}
         </div>
         <button aria-label="Next week" onClick={() => shift(1)} className="rounded-full p-1.5 hover:bg-soft"><ChevronRight className="h-5 w-5" /></button>
       </div>
@@ -205,33 +211,45 @@ function WeekGrid({ schedules, exceptions, blocks, color, onBlock, onWeekly }: {
           ))}
         </div>
         <div className="relative grid flex-1 grid-cols-7 gap-1">
-          {WEEK.map((col) => (
-            <div key={col} className="relative rounded-lg bg-soft">
-              {segs.filter((g) => g.col === col).sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'weekly' ? -1 : 1)).map((g, i) => {
-                const one = g.kind === 'oneoff'
-                const click = one ? (onBlock && (() => { const b = blocks.find((x) => x.id === g.id); if (b) onBlock(b) })) : (onWeekly && (() => { const s = schedules.find((x) => x.id === g.id); if (s) onWeekly(s) }))
-                return (
-                  <button key={i} type="button" title={`${g.title} ${minLabel(g.from)}–${minLabel(g.to)}`} onClick={click || undefined} disabled={!click}
-                    data-kind={g.kind} data-replaced={g.replaced ? '1' : undefined}
-                    className={clsx('absolute overflow-hidden rounded-md px-0.5 pt-0.5 text-left text-[9px] font-semibold leading-tight text-white disabled:cursor-default',
-                      one ? 'inset-x-0 z-10 ring-1 ring-white/70 shadow-sm' : 'inset-x-0.5',
-                      g.replaced && 'opacity-25', !one && g.state === 'busy' && !g.replaced && 'opacity-60')}
-                    style={{
-                      top: ((g.from - lo) / span) * H, height: Math.max(10, ((g.to - g.from) / span) * H),
-                      background: g.state === 'available' ? 'var(--success, #16a34a)' : one ? `color-mix(in srgb, ${color} 70%, var(--ink))` : color,
-                    }}>
-                    {(g.to - g.from) / span * H >= 22 ? g.title : ''}
-                  </button>
-                )
-              })}
-            </div>
-          ))}
+          {WEEK.map((col) => {
+            const calm = mergeSegs(segs.filter((g) => g.col === col && !g.replaced))
+            const on = col === selCol
+            return (
+              <button key={col} type="button" onClick={() => setSel(col)} aria-pressed={on} data-testid={`week-col-${col}`}
+                aria-label={`${format(dates[col], 'EEEE MMM d')}: ${calm.length ? calm.map((c) => `${minLabel(c.from)} to ${minLabel(c.to)}`).join(', ') : 'free'}`}
+                className={clsx('relative rounded-lg bg-soft transition', on && 'ring-2 ring-accent')}>
+                {calm.map((c, i) => (
+                  <span key={i} data-testid="calm-block" className="absolute inset-x-0.5 rounded-md"
+                    style={{ top: ((c.from - lo) / span) * H, height: Math.max(6, ((c.to - c.from) / span) * H), background: color, opacity: on ? 0.9 : 0.6 }} />
+                ))}
+              </button>
+            )
+          })}
         </div>
       </div>
-      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-[11px] text-muted">
-        <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm" style={{ background: color }} />Every week</span>
-        <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm ring-1 ring-white/70" style={{ background: `color-mix(in srgb, ${color} 70%, var(--ink))` }} />Just that day</span>
-        <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm opacity-25" style={{ background: color }} />Replaced that day</span>
+      <div className="mt-3 border-t border-line pt-3" data-testid="day-list">
+        <div className="mb-1.5 px-1 text-sm font-semibold">
+          {format(dates[selCol], 'EEE, MMM d')}{dayCalm.length > 0 && <span className="font-normal text-muted"> · {minLabel(dayCalm[0].from)} – {minLabel(dayCalm[dayCalm.length - 1].to)}</span>}
+        </div>
+        {daySegs.length === 0 ? <p className="px-1 pb-1 text-sm text-muted">Nothing planned — free all day.</p> : (
+          <ul>
+            {daySegs.map((g, i) => {
+              const one = g.kind === 'oneoff'
+              const click = one ? (onBlock && (() => { const b = blocks.find((x) => x.id === g.id); if (b) onBlock(b) })) : (onWeekly && (() => { const s = schedules.find((x) => x.id === g.id); if (s) onWeekly(s) }))
+              return (
+                <li key={i}>
+                  <button type="button" onClick={click || undefined} disabled={!click} data-kind={g.kind} data-replaced={g.replaced ? '1' : undefined}
+                    className={clsx('flex w-full items-center gap-2 rounded-xl px-1 py-1.5 text-left text-sm enabled:hover:bg-soft disabled:cursor-default', g.replaced && 'opacity-45')}>
+                    <span className="h-7 w-1 shrink-0 rounded-full" style={{ background: g.state === 'available' ? 'var(--success, #16a34a)' : color, opacity: one ? 1 : 0.55 }} />
+                    <span className="w-[6.5rem] shrink-0 tabular-nums text-muted">{minRange(g.from, g.to)}</span>
+                    <span className={clsx('min-w-0 flex-1 truncate font-medium', g.replaced && 'line-through')}>{g.title}</span>
+                    <span className="shrink-0 text-[11px] text-muted">{g.replaced ? 'replaced' : one ? 'just this day' : 'every week'}</span>
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        )}
       </div>
     </div>
   )

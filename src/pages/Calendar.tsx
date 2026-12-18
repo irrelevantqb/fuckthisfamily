@@ -1,21 +1,17 @@
 import clsx from 'clsx'
 import { addDays, addMonths, format, isSameDay, isSameMonth, startOfWeek } from 'date-fns'
-import { CalendarPlus, ChevronLeft, ChevronRight, ChevronsDownUp, ChevronsUpDown, Lock, Palmtree, Plus, Repeat, Trash2 } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { CalendarPlus, ChevronLeft, ChevronRight, ChevronsDownUp, ChevronsUpDown, Lock, Palmtree, Plus, Repeat } from 'lucide-react'
+import { Fragment, useMemo, useState } from 'react'
 import { Link } from 'react-router'
-import { toast } from 'sonner'
-import { useQueryClient } from '@tanstack/react-query'
 import { useHH } from '../app/household'
-import { Avatar, Badge, Button, Card, Chip, Empty, IconButton, List, PageHeader, SectionTitle, Segmented } from '../components/ui'
+import { Avatar, Badge, Button, Chip, Empty, IconButton, List, PageHeader, Segmented } from '../components/ui'
 import { BlockSheet, EventSheet, ScheduleSheet } from '../components/calendar'
-import { useBlocks, useBreaks, useBusy, useEvents, useSchedules, useTasks } from '../lib/queries'
-import { supabase } from '../lib/supabase'
-import { must, showError } from '../lib/errors'
-import { dayBounds, fmtTime, inTz, nowIn } from '../lib/time'
+import { useBlocks, useBreaks, useBusy, useEvents, useTasks } from '../lib/queries'
+import { DAY_NAMES, dayBounds, fmtTime, inTz, localToIso, nowIn, timeLabel } from '../lib/time'
 import type { AvailabilityBlock, CalendarEvent, RecurringSchedule } from '../lib/types'
 import { canManage } from './Schedule'
 import { repeatLabel, upcomingOccurrences } from '../lib/recurrence'
-import { dateRangeLabel, shiftTimes, weekdaysLabel } from '../lib/schedule'
+import { minRange, weekLoads } from '../lib/schedule'
 import { inScope, involves, SCOPE_OPTIONS, useScope } from '../lib/scope'
 
 type Item = { key: string; start: string; end?: string; title: string; memberId?: string | null; kind: 'event' | 'task' | 'schedule' | 'block' | 'busy'; event?: CalendarEvent; taskId?: string; state?: string; allDay?: boolean; status?: string; repeat?: string | null; upcoming?: boolean; routine?: boolean; blockId?: string }
@@ -245,7 +241,7 @@ export default function CalendarPage() {
           )}
         </>
       ) : (
-        <AvailabilityTab onAddBlock={() => setSheet({ kind: 'block' })} onEditBlock={(b) => setSheet({ kind: 'block', block: b })} onEditSchedule={(s, memberId) => setSheet({ kind: 'schedule', schedule: s, memberId })} />
+        <AvailabilityTab onAddBlock={() => setSheet({ kind: 'block' })} onEditBlock={(b) => setSheet({ kind: 'block', block: b })} />
       )}
 
       <EventSheet open={sheet?.kind === 'event'} event={sheet?.kind === 'event' ? sheet.event : null} defaultDate={format(day, 'yyyy-MM-dd')} onClose={() => setSheet(null)} />
@@ -255,29 +251,25 @@ export default function CalendarPage() {
   )
 }
 
-function AvailabilityTab({ onAddBlock, onEditBlock, onEditSchedule }: { onAddBlock: () => void; onEditBlock: (b: AvailabilityBlock) => void; onEditSchedule: (s: RecurringSchedule | null, memberId?: string) => void }) {
+function AvailabilityTab({ onAddBlock, onEditBlock }: { onAddBlock: () => void; onEditBlock: (b: AvailabilityBlock) => void }) {
   const { hid, tz, members, me, isAdmin } = useHH()
-  const qc = useQueryClient()
-  const sched = useSchedules(hid)
   const blocks = useBlocks(hid)
   const today = format(nowIn(tz), 'yyyy-MM-dd')
-  const canManage = (memberId: string) => {
-    const m = members.find((x) => x.id === memberId)
-    return !!m && (m.id === me?.id || isAdmin || (me?.kind === 'adult' && (m.kind === 'child' || !m.user_id)))
-  }
-  async function delBlock(id: string) {
-    try { must(await supabase.from('availability_blocks').delete().eq('id', id).select()); ['blocks', 'busy', 'suggest'].forEach((k) => qc.invalidateQueries({ queryKey: [k] })); toast.success('Removed') } catch (e) { showError(e) }
-  }
-  async function skipDate(s: RecurringSchedule) {
-    const date = prompt(`Skip “${s.title}” on which date? (YYYY-MM-DD)`, today)
-    if (!date) return
-    try { must(await supabase.from('schedule_exceptions').insert({ household_id: hid, schedule_id: s.id, on_date: date }).select()); ['schedules', 'busy', 'suggest'].forEach((k) => qc.invalidateQueries({ queryKey: [k] })); toast.success(`Skipped on ${date}`) } catch (e) { showError(e) }
-  }
-  async function unskip(id: string) {
-    try { must(await supabase.from('schedule_exceptions').delete().eq('id', id).select()); ['schedules', 'busy', 'suggest'].forEach((k) => qc.invalidateQueries({ queryKey: [k] })) } catch (e) { showError(e) }
-  }
-  const active = (sched.data?.schedules ?? []).filter((s) => !s.effective_to || s.effective_to > today)
-  const upcomingBlocks = (blocks.data ?? []).filter((b) => b.ends_at > new Date().toISOString())
+  const thisSunday = plusDay(today, -new Date(today + 'T12:00:00Z').getUTCDay())
+  const [week, setWeek] = useState(thisSunday)
+  const [pick, setPick] = useState<{ member: string; col: number } | null>(null)
+  const from = localToIso(week, '00:00', tz), to = localToIso(plusDay(week, 7), '00:00', tz)
+  const busy = useBusy(hid, from, to)
+  const loads = useMemo(() => weekLoads(busy.data ?? [], week, tz), [busy.data, week, tz])
+  const days = Array.from({ length: 7 }, (_, i) => plusDay(week, i))
+  const todayCol = days.indexOf(today)
+  const sel = pick ?? (me ? { member: me.id, col: todayCol >= 0 ? todayCol : 0 } : null)
+  const selMember = members.find((m) => m.id === sel?.member)
+  const selDay = sel && (loads[sel.member]?.[sel.col] ?? { mins: 0, items: [], free: [[420, 1320]] as [number, number][] })
+  const d = (s: string) => new Date(s + 'T12:00:00Z')
+  const label = `${format(d(days[0]), 'MMM d')} – ${format(d(days[6]), d(days[0]).getUTCMonth() === d(days[6]).getUTCMonth() ? 'd' : 'MMM d')}`
+  const manage = (id: string) => canManage(me, isAdmin, members.find((m) => m.id === id))
+  const shiftWeek = (n: number) => { setWeek(plusDay(week, n * 7)); setPick(null) }
 
   return (
     <div>
@@ -286,45 +278,82 @@ function AvailabilityTab({ onAddBlock, onEditBlock, onEditSchedule }: { onAddBlo
         <Link to="/schedule" className="glass inline-flex min-h-11 flex-1 items-center justify-center rounded-full px-5 text-[15px] font-semibold">Weekly schedules</Link>
       </div>
       <p className="muted mt-2 text-xs">Availability means someone <i>might</i> be able to help. Homebase always asks before assigning anything.</p>
-      {members.map((m) => {
-        const mine = active.filter((s) => s.member_id === m.id)
-        const mb = upcomingBlocks.filter((b) => b.member_id === m.id)
-        return (
-          <div key={m.id}>
-            <SectionTitle action={canManage(m.id) ? <button className="text-sm font-semibold text-ink" onClick={() => onEditSchedule(null, m.id)}>+ Weekly</button> : undefined}>
-              <span className="inline-flex items-center gap-2"><Avatar member={m} size={20} />{m.display_name}</span>
-            </SectionTitle>
-            <Card className="space-y-2">
-              {mine.length === 0 && mb.length === 0 && <p className="muted text-sm">No schedule or blocked time. They’ll show as available — but they’ll still be asked first.</p>}
-              {mine.map((s) => {
-                const ex = (sched.data?.exceptions ?? []).filter((e) => e.schedule_id === s.id && e.on_date >= today)
+
+      <div className="glass mt-4 rounded-[24px] p-3" data-testid="avail-week">
+        <div className="mb-2 flex items-center justify-between">
+          <button aria-label="Previous week" onClick={() => shiftWeek(-1)} className="rounded-full p-1.5 hover:bg-soft"><ChevronLeft className="h-5 w-5" /></button>
+          <div className="flex items-center gap-2 text-sm font-semibold">
+            <span data-testid="avail-week-label">{label}</span>
+            {week !== thisSunday && <button onClick={() => { setWeek(thisSunday); setPick(null) }} className="rounded-full bg-soft px-2.5 py-0.5 text-xs font-medium">This week</button>}
+          </div>
+          <button aria-label="Next week" onClick={() => shiftWeek(1)} className="rounded-full p-1.5 hover:bg-soft"><ChevronRight className="h-5 w-5" /></button>
+        </div>
+        <div className="grid grid-cols-[64px_repeat(7,1fr)] gap-1 text-center">
+          <span />
+          {days.map((x, i) => (
+            <span key={x} className="text-[11px] font-semibold uppercase leading-tight text-muted">{DAY_NAMES[i].slice(0, 2)}
+              <span className={clsx('mx-auto mt-0.5 flex h-5 w-5 items-center justify-center rounded-full text-[11px] normal-case', i === todayCol ? 'bg-accent text-accent-fg' : 'text-ink')}>{d(x).getUTCDate()}</span>
+            </span>
+          ))}
+          {members.map((m) => (
+            <Fragment key={m.id}>
+              <span className="flex min-w-0 items-center gap-1 text-left text-xs font-semibold"><Avatar member={m} size={18} /><span className="truncate">{m.id === me?.id ? 'Me' : m.display_name}</span></span>
+              {days.map((x, i) => {
+                const mins = loads[m.id]?.[i]?.mins ?? 0
+                const h = Math.round(mins / 30) / 2
+                const on = sel?.member === m.id && sel.col === i
                 return (
-                  <div key={s.id} className="rounded-2xl bg-soft p-3">
-                    <div className="flex items-center gap-2">
-                      <div className="min-w-0 flex-1">
-                        <div className="font-semibold">{s.title} <Badge tone={s.state === 'available' ? 'green' : s.state === 'busy' ? 'amber' : 'red'}>{s.state}</Badge></div>
-                        <div className="muted text-sm">{weekdaysLabel(s.days_of_week)} · {shiftTimes(s)}{dateRangeLabel(s, today) && ` · ${dateRangeLabel(s, today)}`}</div>
-                      </div>
-                      {canManage(m.id) && <>
-                        <Button size="sm" variant="ghost" onClick={() => skipDate(s)}>Skip a day</Button>
-                        <Button size="sm" variant="ghost" onClick={() => onEditSchedule(s)}>Edit</Button>
-                      </>}
-                    </div>
-                    {ex.length > 0 && <div className="mt-1 flex flex-wrap gap-1">{ex.map((e) => <Badge key={e.id}>Skipped {e.on_date}{canManage(m.id) && <button aria-label="Undo skip" onClick={() => unskip(e.id)}>×</button>}</Badge>)}</div>}
-                  </div>
+                  <button key={x} type="button" onClick={() => setPick({ member: m.id, col: i })} aria-pressed={on}
+                    aria-label={`${m.display_name} ${DAY_NAMES[i]}: ${mins ? `${h}h busy` : 'free'}`}
+                    className={clsx('h-9 rounded-lg text-[11px] font-semibold transition', on && 'ring-2 ring-accent ring-offset-1 ring-offset-transparent')}
+                    style={{ background: mins ? `color-mix(in srgb, ${m.color} ${Math.round(15 + Math.min(1, mins / 720) * 75)}%, transparent)` : 'var(--soft, rgba(0,0,0,.04))', color: mins >= 360 ? '#fff' : undefined }}>
+                    {mins ? `${h}h` : <span className="text-muted">–</span>}
+                  </button>
                 )
               })}
-              {mb.map((b) => (
-                <div key={b.id} className="flex items-center gap-2 rounded-2xl p-2 ring-1 ring-line">
-                  <Badge tone={b.state === 'available' ? 'green' : b.state === 'busy' ? 'amber' : 'red'}>{b.state === 'available' ? 'Available (override)' : b.state}</Badge>
-                  <span role={canManage(m.id) ? 'button' : undefined} onClick={canManage(m.id) ? () => onEditBlock(b) : undefined} className={clsx('min-w-0 flex-1 text-sm', canManage(m.id) && 'cursor-pointer')}>{format(inTz(b.starts_at, tz), 'EEE MMM d, h:mm a')} – {format(inTz(b.ends_at, tz), 'h:mm a')}{b.note && <span className="muted"> · {b.note}</span>}</span>
-                  {canManage(m.id) && <button aria-label="Remove block" className="p-2 text-muted hover:text-red-600" onClick={() => delBlock(b.id)}><Trash2 className="h-4 w-4" /></button>}
-                </div>
-              ))}
-            </Card>
+            </Fragment>
+          ))}
+        </div>
+        <p className="muted mt-2 px-1 text-[11px]">Hours busy each day · darker = busier. Tap a day for details.</p>
+      </div>
+
+      {sel && selMember && selDay && (
+        <div className="card mt-3" data-testid="avail-detail">
+          <div className="mb-2 flex items-center gap-2">
+            <Avatar member={selMember} size={24} />
+            <div className="min-w-0 flex-1 font-semibold">{selMember.id === me?.id ? 'Me' : selMember.display_name} · {format(d(days[sel.col]), 'EEE MMM d')}</div>
+            <Link to={selMember.id === me?.id ? '/schedule' : `/schedule/${selMember.id}`} className="text-sm font-semibold text-accent">Open schedule</Link>
           </div>
-        )
-      })}
+          {busy.isLoading ? <p className="muted text-sm">Loading…</p> : selDay.items.length === 0 ? (
+            <p className="muted text-sm">Nothing planned — free all day. They’ll still be asked first.</p>
+          ) : (
+            <ul className="space-y-1">
+              {selDay.items.map((it, i) => {
+                const blk = it.source === 'block' ? (blocks.data ?? []).find((b) => b.id === it.sourceId) : undefined
+                const click = blk && manage(selMember.id) ? () => onEditBlock(blk) : undefined
+                return (
+                  <li key={i}>
+                    <button type="button" disabled={!click} onClick={click} className="flex w-full items-baseline gap-2 rounded-xl px-2 py-1.5 text-left text-sm enabled:hover:bg-soft disabled:cursor-default">
+                      <span className="w-[6.5rem] shrink-0 tabular-nums text-muted">{minRange(it.from, it.to)}</span>
+                      <span className="min-w-0 flex-1 truncate font-medium">{it.title}</span>
+                      <span className="shrink-0 text-[11px] text-muted">{SOURCE_LABEL[it.source] ?? ''}</span>
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+          {selDay.items.length > 0 && (
+            <p className="mt-2 rounded-xl bg-soft px-3 py-2 text-sm" data-testid="avail-free">
+              {selDay.free.length ? <>Free {selDay.free.map(([a, b]) => b >= 1320 ? `after ${minLabel(a)}` : `${minLabel(a)} – ${minLabel(b)}`).join(', ')}</> : 'No free hour between 7 AM and 10 PM'}
+            </p>
+          )}
+        </div>
+      )}
     </div>
   )
 }
+
+const SOURCE_LABEL: Record<string, string> = { schedule: 'weekly', block: 'one-off', event: 'event', task: 'task' }
+const plusDay = (date: string, n: number) => { const [y, m, dd] = date.split('-').map(Number); return new Date(Date.UTC(y, m - 1, dd + n)).toISOString().slice(0, 10) }
+const minLabel = (m: number) => m >= 1440 ? '12 AM' : timeLabel(`${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`)
