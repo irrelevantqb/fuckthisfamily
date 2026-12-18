@@ -35,7 +35,14 @@ export function isPersonal(i: ScopeItem, meId: string | undefined): boolean {
   }
 }
 
+/** Family & routines leaves out everyone's weekly schedules and busy times, so it stays about shared plans. */
 export function inScope(i: ScopeItem, scope: Scope, meId: string | undefined): boolean {
   if (scope === 'all') return true
-  return scope === 'mine' ? isPersonal(i, meId) : !isPersonal(i, meId)
+  if (scope === 'mine') return isPersonal(i, meId)
+  return i.kind !== 'schedule' && i.kind !== 'block' && i.kind !== 'busy' && !isPersonal(i, meId)
+}
+
+/** Involves this person: theirs, assigned to them, or about them. */
+export function involves(i: ScopeItem, memberId: string): boolean {
+  return i.memberId === memberId || i.ownerId === memberId || i.relatedId === memberId
 }

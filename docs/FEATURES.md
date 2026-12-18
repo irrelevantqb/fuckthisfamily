@@ -183,8 +183,8 @@
 - **Tasks** and **Routines** buttons hide or show tasks and repeating routines on the grid. Choices are remembered on the device.
 - **All / My schedule / Family & routines** (Calendar, and Home's "Coming up"; each remembered on the device):
   - **My schedule:** your weekly schedule (classes, work), your busy times, events that are just yours (including from Apple/Google) and your one-off tasks.
-  - **Family & routines:** everything else, i.e. routines (anyone's), family events, and other people's things. On the calendar grid it shows events and tasks, not other people's weekly schedules.
-  - **All:** everything. The people chips and the Routines button only show here.
+  - **Family & routines:** routines (anyone's), family events, other people's events and tasks. Nobody's weekly schedule or busy times, to keep it clean.
+  - **All:** everything. The people chips and the Routines button only show here; picking a person shows only what involves them, on the calendar and in the day list ("Everyone" shows all).
 
 ## Apple Calendar (Settings → Apple Calendar)
 **Homebase → Apple:** "Make my calendar link" gives a private subscription link (`calendar-feed` function).

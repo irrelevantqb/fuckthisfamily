@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { inScope, isPersonal } from './scope'
+import { inScope, involves, isPersonal } from './scope'
 
 const ME = 'me', NM = 'nm'
 describe('isPersonal', () => {
@@ -21,5 +21,14 @@ describe('isPersonal', () => {
     expect(items.filter((i) => inScope(i, 'mine', ME))).toHaveLength(1)
     expect(items.filter((i) => inScope(i, 'family', ME))).toHaveLength(1)
     expect(items.filter((i) => inScope(i, 'all', ME))).toHaveLength(2)
+  })
+  it('Family & routines leaves out other people\'s schedules and busy times', () => {
+    expect(inScope({ kind: 'schedule', memberId: NM }, 'family', ME)).toBe(false)
+    expect(inScope({ kind: 'busy', memberId: NM }, 'family', ME)).toBe(false)
+    expect(inScope({ kind: 'event', ownerId: NM }, 'family', ME)).toBe(true)
+  })
+  it('involves: owner, assignee or the person it is about', () => {
+    expect(involves({ kind: 'event', ownerId: ME, relatedId: NM }, NM)).toBe(true)
+    expect(involves({ kind: 'task', memberId: ME }, NM)).toBe(false)
   })
 })

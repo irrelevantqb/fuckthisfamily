@@ -16,7 +16,7 @@ import type { AvailabilityBlock, CalendarEvent, RecurringSchedule } from '../lib
 import { canManage } from './Schedule'
 import { repeatLabel, upcomingOccurrences } from '../lib/recurrence'
 import { dateRangeLabel, shiftTimes, weekdaysLabel } from '../lib/schedule'
-import { inScope, SCOPE_OPTIONS, useScope } from '../lib/scope'
+import { inScope, involves, SCOPE_OPTIONS, useScope } from '../lib/scope'
 
 type Item = { key: string; start: string; end?: string; title: string; memberId?: string | null; kind: 'event' | 'task' | 'schedule' | 'block' | 'busy'; event?: CalendarEvent; taskId?: string; state?: string; allDay?: boolean; status?: string; repeat?: string | null; upcoming?: boolean; routine?: boolean; blockId?: string }
 
@@ -75,7 +75,10 @@ export default function CalendarPage() {
     return out.sort((a, b) => (!!a.allDay === !!b.allDay ? (a.start > b.start ? 1 : -1) : a.allDay ? -1 : 1))
   }, [eventsQ.data, busyQ.data, tasksQ.data, range.from, range.to, tz])
   // the list under the calendar shows everyone's things for the day you tap
-  const items = useMemo(() => allItems.filter(sc), [allItems, scope, meId]) // eslint-disable-line react-hooks/exhaustive-deps
+  // the list under the calendar: in All, a picked person shows only what involves them
+  const items = useMemo(() => allItems.filter((i) => sc(i) && (scope !== 'all' || !focus
+    || involves({ kind: i.kind, memberId: i.memberId, ownerId: i.event?.owner_member_id, relatedId: i.event?.related_member_id }, focus))),
+  [allItems, scope, meId, focus]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // what's drawn ON the calendar (month names, week dots): the picked person's things (default me) plus
   // family-wide events, and no routines unless turned on. Tap a day to see everyone's things in the list.
