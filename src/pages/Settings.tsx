@@ -463,7 +463,10 @@ function Notifications() {
   async function showPreview(kind: string) {
     try { const rows = must(await supabase.rpc('preview_briefing', { p_household: hid, p_kind: kind })) as { title: string; body: string }[]; setPreview(rows[0]) } catch (e) { showError(e) }
   }
-  const prefs = p ?? { member_id: me?.id ?? '', household_id: hid, push_enabled: true, quiet_start: null, quiet_end: null, morning_enabled: true, morning_time: '07:00', evening_enabled: true, evening_time: '20:00', task_reminders: true, dog_reminders: true, escalations: true, chat: true }
+  async function previewWeek() {
+    try { const rows = must(await supabase.rpc('preview_week_ahead', { p_household: hid })) as { title: string; body: string }[]; setPreview(rows[0]) } catch (e) { showError(e) }
+  }
+  const prefs = p ?? { member_id: me?.id ?? '', household_id: hid, push_enabled: true, quiet_start: null, quiet_end: null, morning_enabled: true, morning_time: '07:00', evening_enabled: true, evening_time: '20:00', task_reminders: true, dog_reminders: true, escalations: true, chat: true, heads_up: true, week_ahead: true }
 
   return (
     <div>
@@ -512,6 +515,11 @@ function Notifications() {
           <Button size="sm" variant="ghost" onClick={() => showPreview('briefing_evening')}>Preview evening</Button>
         </div>
         {preview && <div className="rounded-2xl bg-soft p-3 text-sm"><b>{preview.title}</b><p className="whitespace-pre-line">{preview.body}</p></div>}
+        <div className="py-2"><Toggle checked={prefs.heads_up ?? true} onChange={(v) => save({ ...prefs, heads_up: v })} label="Routine heads-ups" description="7 PM the day before: a routine clashes with your plans, or one you set up has no one yet" /></div>
+        <div className="flex items-center gap-3 py-2">
+          <div className="flex-1"><Toggle checked={prefs.week_ahead ?? true} onChange={(v) => save({ ...prefs, week_ahead: v })} label="Sunday week ahead" description="Sunday 6 PM: breaks, your busiest day, clashes, routines with no one" /></div>
+          <Button size="sm" variant="ghost" onClick={previewWeek}>Preview</Button>
+        </div>
       </Card>
     </div>
   )

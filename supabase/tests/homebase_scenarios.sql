@@ -1584,6 +1584,55 @@ begin
   perform pg_temp.as_admin();
 end $$;
 
+-- HU heads-ups: uncovered routine days, clashes, the evening push, the Sunday week ahead
+do $$
+declare h uuid := pg_temp.g('h'); mom uuid := pg_temp.g('mom'); dad uuid := pg_temp.g('dad'); tz text; d date;
+        s1 uuid; s2 uuid; sch uuid; n int; b record;
+begin
+  tz := internal.household_tz(h);
+  d := (now() at time zone tz)::date + 1;
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
+  s1 := public.create_routine(h, 'Bus run', (d + time '08:00') at time zone tz, '{"freq":"daily"}'::jsonb, mom);
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a2');
+  s2 := public.create_routine(h, 'Pick up from Co Ha', (d + time '15:00') at time zone tz, '{"freq":"daily"}'::jsonb, null);
+  perform pg_temp.as_admin();
+  insert into public.recurring_schedules (household_id, member_id, title, days_of_week, start_time, end_time, state, effective_from)
+  values (h, mom, 'Class', array[0,1,2,3,4,5,6], '07:30', '09:00', 'unavailable', d - 7) returning id into sch;
+  -- HU1 the list
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a2');
+  perform pg_temp.ok((select count(*) from public.routine_attention(h, (d::timestamp at time zone tz), ((d + 1)::timestamp at time zone tz))
+                      where series_id = s1 and problem = 'clash' and member_id = mom and clash_title = 'Class') = 1, 'HU1 Mom''s bus run clashes with her class');
+  perform pg_temp.ok((select count(*) from public.routine_attention(h, (d::timestamp at time zone tz), ((d + 1)::timestamp at time zone tz))
+                      where series_id = s2 and problem = 'uncovered') = 1, 'HU1 the pickup with no one responsible is uncovered');
+  -- HU2 an "available" override or a break clears the clash
+  perform pg_temp.as_admin();
+  insert into public.availability_blocks (household_id, member_id, starts_at, ends_at, state)
+  values (h, mom, (d + time '07:55') at time zone tz, (d + time '08:40') at time zone tz, 'available');
+  perform pg_temp.ok(not exists (select 1 from public.routine_attention(h, (d::timestamp at time zone tz), ((d + 1)::timestamp at time zone tz))
+                                 where series_id = s1), 'HU2 Mom said she''s free then: no clash');
+  delete from public.availability_blocks where member_id = mom and state = 'available';
+  -- HU3 the evening-before pushes, once each
+  n := internal.heads_up_for(h, d);
+  perform internal.heads_up_for(h, d);
+  perform pg_temp.ok((select count(*) from public.scheduled_notifications where kind = 'heads_up' and target_member_id = mom
+                      and payload ->> 'body' like 'Bus run (8:00 AM) overlaps your Class (7:30 AM–9:00 AM)%') = 1, 'HU3 Mom is warned once about the clash');
+  perform pg_temp.ok((select count(*) from public.scheduled_notifications where kind = 'heads_up' and target_member_id = dad
+                      and payload ->> 'title' = 'No one has this tomorrow' and payload ->> 'body' like 'Pick up from Co Ha (3:00 PM)%') = 1,
+                     'HU3 Dad (who set it up) hears the pickup has no one');
+  -- HU4 the week ahead
+  select * into b from internal.week_ahead_text(mom, d);
+  perform pg_temp.ok(b.title like 'Your week ahead%' and b.body like '%clash with something else%' and b.body like '%no one yet%', 'HU4 week ahead mentions clashes and uncovered days: ' || replace(b.body, E'\n', ' / '));
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
+  perform pg_temp.ok((select count(*) from public.preview_week_ahead(h)) = 1, 'HU4 preview works');
+  -- HU5 outsiders see nothing
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000b1');
+  perform pg_temp.ok(not exists (select 1 from public.routine_attention(h, now(), now() + interval '7 days')), 'HU5 outsiders see nothing');
+  perform pg_temp.as_admin();
+  update public.task_series set active = false where id in (s1, s2);
+  delete from public.tasks where series_id in (s1, s2);
+  delete from public.recurring_schedules where id = sch;
+end $$;
+
 -- overdue + briefings run without AI and without errors
 do $$
 declare h uuid := pg_temp.g('h'); t uuid; b record;

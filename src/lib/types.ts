@@ -99,7 +99,7 @@ export interface NotificationRow {
 export interface NotificationPrefs {
   member_id: string; household_id: string; push_enabled: boolean; quiet_start: string | null; quiet_end: string | null
   morning_enabled: boolean; morning_time: string; evening_enabled: boolean; evening_time: string
-  task_reminders: boolean; dog_reminders: boolean; escalations: boolean; chat: boolean
+  task_reminders: boolean; dog_reminders: boolean; escalations: boolean; chat: boolean; heads_up?: boolean; week_ahead?: boolean
 }
 export interface Invitation {
   id: string; role: Role; invited_name: string | null; member_id: string | null; expires_at: string

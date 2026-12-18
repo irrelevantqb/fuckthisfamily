@@ -227,3 +227,12 @@
 - **Day plan:** as before (photo of a written plan or typed text, for one day).
 - **Classes:** screenshot your class schedule (registration site) or paste it. Each class meeting pattern becomes a weekly time (MW 10–11:15 = one item) from the first day of the term to the last. Enter the first day of the term if the screenshot doesn't show it.
 - **School calendar:** photo or PDF (up to 4 MB) of a school-year calendar. Pick whose school it is. Every day off becomes a break that pauses those kids' weekly times and the routines about them. One that overlaps a planned break (like Winter break) is added to it instead of making a duplicate. Review, untick or fix names/dates, then **Add breaks**. Grown-ups only.
+
+## Routine heads-ups and the Sunday week ahead
+- **Home → This week's routines** lists routines with days in the next 7 that need attention, one row per routine ("Tomorrow 8:40 AM + 5 more days"):
+  - **clash**: the person responsible has something else then (weekly schedule, one-off time or event), like "overlaps your BIO 101 (8:30–10:00 AM)". An "available" override at that time clears it.
+  - **no one yet / waiting for …**: nobody has said yes.
+  Your own clashes come first. Tap a row to open the routine and change who's responsible or the days.
+- **7 PM the day before**, the person with a clash tomorrow gets one push ("Ask someone to cover?"), and whoever set up a routine with no one tomorrow gets one push listing them.
+- **Sunday 6 PM**, everyone with an account gets "Your week ahead": breaks (and who's off), their number of tasks and routine days, their busiest day (4+ hours), their clashes, and routine days with no one.
+- Both can be turned off in Settings → Notifications (with a preview of the week ahead).

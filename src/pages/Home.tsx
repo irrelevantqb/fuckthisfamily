@@ -8,6 +8,7 @@ import { Avatar, Badge, Button, Empty, IconButton, List, SectionTitle, Segmented
 import { TaskCard } from '../components/tasks'
 import { PottyButtons } from '../components/dog'
 import { AskPopup } from '../components/requests'
+import { RoutineAttentionCard } from '../components/attention'
 import { ChatRow, useChatUnread } from './Chat'
 import { nextShift, shiftTimes } from '../lib/schedule'
 import { useBusy, useChats, useFocus, useEvents, useNotifications, useSchedules, useOpenRequests, usePetStatus, useSeries, useSeriesRequests, useTasks } from '../lib/queries'
@@ -167,6 +168,8 @@ export default function HomePage() {
           </div>
         </>
       )}
+
+      <RoutineAttentionCard />
 
       {pet && (
         <>
