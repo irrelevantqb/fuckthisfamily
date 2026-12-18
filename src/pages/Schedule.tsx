@@ -1,19 +1,20 @@
 import clsx from 'clsx'
 import { useQueryClient } from '@tanstack/react-query'
 import { addDays, format } from 'date-fns'
-import { Briefcase, CalendarOff, ChevronLeft, ChevronRight, Clock, Dumbbell, GraduationCap, Plus, Trophy, Undo2 } from 'lucide-react'
+import { Briefcase, CalendarOff, ChevronLeft, ChevronRight, Clock, Dumbbell, GraduationCap, Palmtree, Plus, Trophy, Undo2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
 import { useHH } from '../app/household'
 import { Avatar, Button, Chip, Empty, Field, List, ListRow, PageHeader, SectionTitle, Segmented, Sheet } from '../components/ui'
 import { BlockSheet } from '../components/calendar'
+import { BreakSheet, breakDates, useUpcomingBreaks } from '../components/breaks'
 import { useBlocks, useSchedules } from '../lib/queries'
 import { supabase } from '../lib/supabase'
 import { errorMessage, must } from '../lib/errors'
 import { DAY_NAMES, fmtWhen, inTz, localToIso, nowIn, timeLabel, todayStr } from '../lib/time'
 import { dateRangeLabel, endAfter, isOvernight, lastDay, shiftTimes, toMin, weekdaysLabel, weeksBetween, weekLayout, mergeSegs, minRange } from '../lib/schedule'
-import type { AvailabilityBlock, AvailabilityState, Member, RecurringSchedule, ScheduleException } from '../lib/types'
+import type { AvailabilityBlock, AvailabilityState, Member, RecurringSchedule, RoutineBreak, ScheduleException } from '../lib/types'
 
 /** Same rule as the database: yourself; adults for kids and people without a login; admins for anyone. */
 export function canManage(me: Member | null, isAdmin: boolean, m: Member | undefined) {
@@ -43,11 +44,14 @@ export default function SchedulePage() {
   const blocks = useBlocks(hid)
   const invalidate = useInvalidate()
   const today = todayStr(tz)
+  const [breakSheet, setBreakSheet] = useState<RoutineBreak | 'new' | null>(null)
+  const upcomingBreaks = useUpcomingBreaks()
   const [sheet, setSheet] = useState<null | { kind: 'shift'; schedule?: RecurringSchedule | null } | { kind: 'day'; schedule: RecurringSchedule } | { kind: 'block'; block?: AvailabilityBlock | null }>(null)
 
   if (!person) return null
   const all = (sched.data?.schedules ?? []).filter((s) => s.member_id === person.id && (!s.effective_to || (s.effective_to > today && s.effective_to > s.effective_from)))
     .sort((a, b) => a.start_time.localeCompare(b.start_time))
+  const myBreaks = upcomingBreaks.filter((b) => (b.member_ids ?? []).includes(person.id) || (b.schedule_ids ?? []).some((id) => all.some((x) => x.id === id)))
   // running now vs starting later (e.g. classes from January)
   const mine = all.filter((s) => s.effective_from <= today)
   const later = all.filter((s) => s.effective_from > today).sort((a, b) => a.effective_from.localeCompare(b.effective_from))
@@ -76,7 +80,7 @@ export default function SchedulePage() {
         </div>
       )}
 
-      <WeekGrid schedules={all} exceptions={sched.data?.exceptions ?? []} blocks={(blocks.data ?? []).filter((b) => b.member_id === person.id)} color={person.color}
+      <WeekGrid breaks={upcomingBreaks} schedules={all} exceptions={sched.data?.exceptions ?? []} blocks={(blocks.data ?? []).filter((b) => b.member_id === person.id)} color={person.color}
         onBlock={editable ? (b) => setSheet({ kind: 'block', block: b }) : undefined} onWeekly={editable ? (s) => setSheet({ kind: 'shift', schedule: s }) : undefined} />
 
       <SectionTitle action={editable && all.length > 0 && <button className="font-semibold text-ink" onClick={() => setSheet({ kind: 'shift' })}>+ Add</button>}>Every week</SectionTitle>
@@ -115,12 +119,25 @@ export default function SchedulePage() {
         </>
       )}
       {editable && (
-        <div className={clsx('mt-3 grid gap-2.5', all.length > 0 ? 'grid-cols-2' : 'grid-cols-1')}>
+        <div className={clsx('mt-3 grid gap-2.5', all.length > 0 || me?.kind === 'adult' ? 'grid-cols-2' : 'grid-cols-1')}>
           {all.length > 0 && <Button variant="secondary" onClick={() => setSheet({ kind: 'day', schedule: mine[0] ?? all[0] })}>
             Change a day
           </Button>}
           <Button variant="secondary" onClick={() => setSheet({ kind: 'block' })}><Plus className="h-4 w-4" />One-off time</Button>
+          {me?.kind === 'adult' && <Button variant="secondary" className={clsx(all.length > 0 && 'col-span-2')} onClick={() => setBreakSheet('new')}><Palmtree className="h-4 w-4" />Days off (break)</Button>}
         </div>
+      )}
+
+      {myBreaks.length > 0 && (
+        <>
+          <SectionTitle>Breaks</SectionTitle>
+          <List>
+            {myBreaks.map((b) => (
+              <ListRow key={b.id} icon={<Palmtree />} chevron={me?.kind === 'adult'} onClick={me?.kind === 'adult' ? () => setBreakSheet(b) : undefined}
+                label={b.title} sub={`${breakDates(b)} · ${b.schedule_ids.some((id) => all.some((x) => x.id === id)) ? 'weekly times off' : 'on break'}`} />
+            ))}
+          </List>
+        </>
       )}
 
       {(exceptions.length > 0 || oneOffs.length > 0) && (
@@ -148,6 +165,7 @@ export default function SchedulePage() {
 
       <ShiftSheet open={sheet?.kind === 'shift'} schedule={sheet?.kind === 'shift' ? sheet.schedule : null} memberId={person.id} onClose={() => setSheet(null)} />
       {sheet?.kind === 'day' && <OneDaySheet schedules={all} initial={sheet.schedule} memberId={person.id} onClose={() => setSheet(null)} />}
+      <BreakSheet open={!!breakSheet} initial={breakSheet === 'new' ? null : breakSheet} people={breakSheet === 'new' ? [person.id] : undefined} onClose={() => setBreakSheet(null)} />
       <BlockSheet open={sheet?.kind === 'block'} memberId={person.id} block={sheet?.kind === 'block' ? sheet.block : null} onClose={() => setSheet(null)} />
     </div>
   )
@@ -163,8 +181,8 @@ function rowSub(s: RecurringSchedule, today: string) {
 /** One real week (Sun–Sat) drawn calmly: each day's plans merge into plain blocks with no words
  *  (back-to-back items become one). Tap a day to list its plans below; a weekly item that a one-off
  *  time overlaps that day is listed faded as "replaced" and left out of the blocks. */
-function WeekGrid({ schedules, exceptions, blocks, color, onBlock, onWeekly }: {
-  schedules: RecurringSchedule[]; exceptions: ScheduleException[]; blocks: AvailabilityBlock[]; color: string
+function WeekGrid({ schedules, exceptions, blocks, color, onBlock, onWeekly, breaks }: {
+  schedules: RecurringSchedule[]; exceptions: ScheduleException[]; blocks: AvailabilityBlock[]; color: string; breaks: RoutineBreak[]
   onBlock?: (b: AvailabilityBlock) => void; onWeekly?: (s: RecurringSchedule) => void
 }) {
   const { tz } = useHH()
@@ -172,7 +190,7 @@ function WeekGrid({ schedules, exceptions, blocks, color, onBlock, onWeekly }: {
   const thisSunday = format(addDays(new Date(today + 'T12:00:00'), -new Date(today + 'T12:00:00').getDay()), 'yyyy-MM-dd')
   const [week, setWeek] = useState(thisSunday)
   const shift = (n: number) => { setWeek(format(addDays(new Date(week + 'T12:00:00'), n * 7), 'yyyy-MM-dd')); setSel(null) }
-  const segs = weekLayout(schedules, exceptions, blocks, week, tz)
+  const segs = weekLayout(schedules, exceptions, blocks, week, tz, breaks)
   const [picked, setSel] = useState<number | null>(null)
   const todayCol = WEEK.find((c) => format(addDays(new Date(week + 'T12:00:00'), c), 'yyyy-MM-dd') === today)
   const selCol = picked ?? todayCol ?? (segs.length ? Math.min(...segs.map((g) => g.col)) : 0)
@@ -231,6 +249,9 @@ function WeekGrid({ schedules, exceptions, blocks, color, onBlock, onWeekly }: {
         <div className="mb-1.5 px-1 text-sm font-semibold">
           {format(dates[selCol], 'EEE, MMM d')}{dayCalm.length > 0 && <span className="font-normal text-muted"> · {minLabel(dayCalm[0].from)} – {minLabel(dayCalm[dayCalm.length - 1].to)}</span>}
         </div>
+        {breaks.filter((k) => { const d = format(dates[selCol], 'yyyy-MM-dd'); return d >= k.starts_on && d <= k.ends_on }).map((k) => (
+          <p key={k.id} className="mb-1 flex items-center gap-1.5 px-1 text-sm text-muted"><Palmtree className="h-3.5 w-3.5" />{k.title}</p>
+        ))}
         {daySegs.length === 0 ? <p className="px-1 pb-1 text-sm text-muted">Nothing planned — free all day.</p> : (
           <ul>
             {daySegs.map((g, i) => {

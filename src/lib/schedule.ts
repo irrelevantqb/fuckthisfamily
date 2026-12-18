@@ -105,12 +105,14 @@ const plusDays = (date: string, n: number) => {
  * One real week (Sunday `weekStart`, YYYY-MM-DD) for one person: weekly items active that day (skipped
  * days left out, overnight ones carried into the next morning) plus one-off times. A weekly item that a
  * one-off time overlaps on that day is marked `replaced` — the one-off is what happens that day.
+ * Days a break pauses a weekly item are left out.
  */
-export function weekLayout(schedules: RecurringSchedule[], exceptions: ScheduleException[], blocks: Block[], weekStart: string, tz: string): WeekSeg[] {
+export function weekLayout(schedules: RecurringSchedule[], exceptions: ScheduleException[], blocks: Block[], weekStart: string, tz: string, breaks: { starts_on: string; ends_on: string; schedule_ids?: string[] }[] = []): WeekSeg[] {
   const out: WeekSeg[] = []
   const skipped = (sid: string, date: string) => exceptions.some((e) => e.schedule_id === sid && e.on_date === date)
   const runs = (s: RecurringSchedule, date: string) =>
     activeOn(s, date) && s.days_of_week.includes(new Date(date + 'T12:00:00Z').getUTCDay()) && !skipped(s.id, date)
+    && !breaks.some((k) => (k.schedule_ids ?? []).includes(s.id) && date >= k.starts_on && date <= k.ends_on)
   for (let col = 0; col < 7; col++) {
     const date = plusDays(weekStart, col), prev = plusDays(weekStart, col - 1)
     for (const s of schedules) {

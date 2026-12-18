@@ -1,5 +1,5 @@
 import clsx from 'clsx'
-import { Ban, Briefcase, CalendarDays, CalendarPlus, CheckSquare, Dog, HandHelping, Home, ListPlus, Plus, Sparkles, ScanText, Timer } from 'lucide-react'
+import { Ban, Briefcase, CalendarDays, CalendarPlus, CheckSquare, Dog, HandHelping, Home, ListPlus, Palmtree, Plus, Sparkles, ScanText, Timer } from 'lucide-react'
 import { useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router'
 import { useHH } from './household'
@@ -7,6 +7,7 @@ import { IconTile, Sheet } from '../components/ui'
 import { TaskFormSheet } from '../components/tasks'
 import { BlockSheet, EventSheet } from '../components/calendar'
 import { PottyButtons } from '../components/dog'
+import { BreakSheet } from '../components/breaks'
 
 const TABS = [
   { to: '/', label: 'Home', icon: Home, end: true },
@@ -16,10 +17,10 @@ const TABS = [
   { to: '/tasks', label: 'Tasks', icon: CheckSquare },
 ] as const
 
-type SheetKind = null | 'menu' | 'task' | 'help' | 'block' | 'event' | 'potty'
+type SheetKind = null | 'menu' | 'task' | 'help' | 'block' | 'event' | 'potty' | 'break'
 
 export default function Layout() {
-  const { pets } = useHH()
+  const { pets, me } = useHH()
   const pet = pets[0]
   const [sheet, setSheet] = useState<SheetKind>(null)
   const close = () => setSheet(null)
@@ -62,12 +63,14 @@ export default function Layout() {
           <IconTile icon={<CalendarPlus />} label="Event" onClick={() => setSheet('event')} />
           <IconTile icon={<Briefcase />} label="Work schedule" sub="Every week" onClick={() => { close(); nav('/schedule') }} />
           <IconTile icon={<Ban />} label="Time off" sub="One time" onClick={() => setSheet('block')} />
+          {me?.kind === 'adult' && <IconTile icon={<Palmtree />} label="Break / day off" sub="School holidays" onClick={() => setSheet('break')} />}
         </div>
       </Sheet>
       <TaskFormSheet open={sheet === 'task'} onClose={close} />
       <TaskFormSheet open={sheet === 'help'} onClose={close} initial={{ mode: 'request' }} />
       <BlockSheet open={sheet === 'block'} onClose={close} />
       <EventSheet open={sheet === 'event'} onClose={close} />
+      <BreakSheet open={sheet === 'break'} onClose={close} />
       {pet && (
         <Sheet open={sheet === 'potty'} onClose={close} title={`${pet.name} went outside`}>
           <p className="mb-4 text-sm text-muted">Tap what happened. The next reminder counts from now.</p>

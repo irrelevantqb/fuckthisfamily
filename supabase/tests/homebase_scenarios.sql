@@ -1137,6 +1137,50 @@ begin
   perform pg_temp.as_admin();
   perform pg_temp.ok((select count(*) from public.routine_breaks where household_id = h) = 0, 'B5 nothing saved');
 
+  -- BS1 a break can pause a kid's weekly schedule (School) and say who's off, with no routines
+  perform pg_temp.as_admin();
+  insert into public.recurring_schedules (household_id, member_id, title, days_of_week, start_time, end_time, state, effective_from)
+  values (h, pg_temp.g('kid'), 'School', array[0,1,2,3,4,5,6], '08:00', '14:00', 'unavailable', d0 - 7) returning id into sid2;
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
+  b := public.save_routine_break(h, 'No school', d0 + 2, d0 + 4, '{}', null, array[sid2], array[pg_temp.g('kid')]);
+  perform pg_temp.ok((select count(*) from public.schedule_occurrences(h, ((d0)::timestamp at time zone tz), ((d0 + 7)::timestamp at time zone tz))
+                      where schedule_id = sid2) = 4, 'BS1 School is off on the 3 break days, on the other 4');
+  perform pg_temp.ok(not exists (select 1 from public.household_busy(h, ((d0 + 2)::timestamp at time zone tz), ((d0 + 5)::timestamp at time zone tz))
+                                 where source_id = sid2), 'BS1 the kid shows free during the break');
+  perform pg_temp.ok((select member_ids = array[pg_temp.g('kid')] and cardinality(series_ids) = 0 from public.routine_breaks where id = b), 'BS1 who is off is saved');
+  -- BS2 an older app saving the break without the new fields keeps them
+  perform public.save_routine_break(h, 'No school!', d0 + 2, d0 + 5, array[sid], b);
+  perform pg_temp.ok((select schedule_ids = array[sid2] and member_ids = array[pg_temp.g('kid')] and series_ids = array[sid]
+                      from public.routine_breaks where id = b), 'BS2 schedules and people kept; routines added');
+  perform pg_temp.ok((select count(*) from public.schedule_occurrences(h, ((d0)::timestamp at time zone tz), ((d0 + 7)::timestamp at time zone tz))
+                      where schedule_id = sid2) = 3, 'BS2 the longer break covers one more School day');
+  -- BS3 a grown-up can't pause another grown-up's schedule unless they manage them
+  perform pg_temp.as_admin();
+  insert into public.recurring_schedules (household_id, member_id, title, days_of_week, start_time, end_time, state, effective_from)
+  values (h, mom, 'Work', array[1,2,3,4,5], '09:00', '17:00', 'unavailable', d0 - 7) returning id into t;
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a2'); -- Dad, not an admin
+  begin
+    perform public.save_routine_break(h, 'x', d0, d0, '{}', null, array[t]);
+    raise exception 'FAILED: BS3 Dad paused Mom''s work';
+  exception when insufficient_privilege then null;
+  end;
+  perform pg_temp.ok(true, 'BS3 Dad can''t pause Mom''s work schedule');
+  -- BS4 deleting the break brings School back
+  perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
+  perform public.delete_routine_break(b);
+  perform pg_temp.ok((select count(*) from public.schedule_occurrences(h, ((d0)::timestamp at time zone tz), ((d0 + 7)::timestamp at time zone tz))
+                      where schedule_id = sid2) = 7, 'BS4 School is back every day');
+  -- BS5 a break needs something in it
+  begin
+    perform public.save_routine_break(h, 'x', d0, d0, '{}');
+    raise exception 'FAILED: BS5 empty break saved';
+  exception when sqlstate '22023' then null;
+  end;
+  perform pg_temp.ok(true, 'BS5 an empty break is refused');
+  perform pg_temp.as_admin();
+  delete from public.routine_breaks where household_id = h;
+  delete from public.recurring_schedules where id in (sid2, t);
+
   -- C2 an ask posts one card, even when asking several people
   perform pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
   t := public.create_task(h, 'Pick up Khang', now() + interval '3 days', 15, 'general');

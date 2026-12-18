@@ -1,5 +1,5 @@
 import { TZDate } from '@date-fns/tz'
-import { addDays, differenceInCalendarDays, startOfWeek } from 'date-fns'
+import { addDays, differenceInCalendarDays, format, startOfWeek } from 'date-fns'
 import type { Task } from './types'
 
 export type Occurrence = { key: string; task: Task; at: string }
@@ -10,7 +10,10 @@ export type Occurrence = { key: string; task: Task; at: string }
  * Mon–Fri task only appears on its current day. These "upcoming" copies show the rest of the
  * series on the calendar; tapping one opens the live task of that series.
  */
-export function upcomingOccurrences(tasks: Task[], fromIso: string, toIso: string, tz: string): Occurrence[] {
+type Break = { starts_on: string; ends_on: string; series_ids: string[] }
+
+/** Days a break turns off are left out (the database skips them too). */
+export function upcomingOccurrences(tasks: Task[], fromIso: string, toIso: string, tz: string, breaks: Break[] = []): Occurrence[] {
   // latest real instance per series
   const latest = new Map<string, Task>()
   for (const t of tasks) {
@@ -39,6 +42,8 @@ export function upcomingOccurrences(tasks: Task[], fromIso: string, toIso: strin
         if (weeks % interval !== 0) continue
       }
       if (rec.freq !== 'daily' && !days) continue
+      const ymd = format(at, 'yyyy-MM-dd')
+      if (breaks.some((b) => b.series_ids.includes(sid) && ymd >= b.starts_on && ymd <= b.ends_on)) continue
       out.push({ key: `${sid}:${at.toISOString()}`, task: t, at: new Date(+at).toISOString() })
     }
   }

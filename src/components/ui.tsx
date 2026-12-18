@@ -126,6 +126,7 @@ export function Chip({ active, onClick, children, color }: { active?: boolean; o
     <button
       type="button"
       onClick={onClick}
+      aria-pressed={active ?? undefined}
       className={clsx('inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full px-4 text-sm font-medium transition',
         active ? 'bg-accent text-accent-fg' : 'glass text-ink')}
     >

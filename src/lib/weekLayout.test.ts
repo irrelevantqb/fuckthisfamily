@@ -63,3 +63,11 @@ describe('minRange', () => {
     expect(minRange(1020, 1440)).toBe('5 PM – 12 AM')
   })
 })
+
+describe('weekLayout with breaks', () => {
+  it('leaves out weekly items a break pauses', () => {
+    const sch = [{ id: 's', member_id: 'm', title: 'School', days_of_week: [1, 2, 3, 4, 5], start_time: '08:00:00', end_time: '14:00:00', state: 'unavailable', effective_from: '2026-01-01', effective_to: null }] as unknown as RecurringSchedule[]
+    const segs = weekLayout(sch, [], [], '2026-12-20', TZ, [{ starts_on: '2026-12-21', ends_on: '2026-12-23', schedule_ids: ['s'] }])
+    expect(segs.map((g) => g.col)).toEqual([4, 5])
+  })
+})

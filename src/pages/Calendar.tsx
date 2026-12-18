@@ -8,7 +8,9 @@ import { Avatar, Badge, Button, Chip, Empty, IconButton, List, PageHeader, Segme
 import { BlockSheet, EventSheet, ScheduleSheet } from '../components/calendar'
 import { useBlocks, useBreaks, useBusy, useEvents, useTasks } from '../lib/queries'
 import { DAY_NAMES, dayBounds, fmtTime, inTz, localToIso, nowIn, timeLabel } from '../lib/time'
-import type { AvailabilityBlock, CalendarEvent, RecurringSchedule } from '../lib/types'
+import type { AvailabilityBlock, CalendarEvent, RecurringSchedule, RoutineBreak } from '../lib/types'
+import { breakSummary } from '../lib/breaks'
+import { BreakSheet } from '../components/breaks'
 import { canManage } from './Schedule'
 import { repeatLabel, upcomingOccurrences } from '../lib/recurrence'
 import { minRange, weekLoads } from '../lib/schedule'
@@ -24,6 +26,7 @@ export default function CalendarPage() {
   const memberFilter = whoPick === 'everyone' ? null : whoPick === 'me' ? me?.id ?? null : members.some((m) => m.id === whoPick) ? whoPick : me?.id ?? null
   const setMemberFilter = (id: string | null) => { const v = id === null ? 'everyone' : id === me?.id ? 'me' : id; setWhoPick(v); localStorage.setItem('homebase:cal-who', v) }
   const [day, setDay] = useState(() => nowIn(tz))
+  const [breakSheet, setBreakSheet] = useState<RoutineBreak | null>(null)
   const [sheet, setSheet] = useState<null | { kind: 'event'; event?: CalendarEvent | null } | { kind: 'block'; block?: AvailabilityBlock | null } | { kind: 'schedule'; schedule?: RecurringSchedule | null; memberId?: string }>(null)
 
   // week strip, or the whole month (remembered on this phone)
@@ -43,7 +46,8 @@ export default function CalendarPage() {
   const eventsQ = useEvents(hid, range.from, range.to)
   const busyQ = useBusy(hid, range.from, range.to)
   const tasksQ = useTasks(hid)
-  const breaks = useBreaks(hid).data ?? []
+  const breaksQ = useBreaks(hid)
+  const breaks = useMemo(() => breaksQ.data ?? [], [breaksQ.data])
   const blocksQ = useBlocks(hid)
 
   const focus = memberFilter
@@ -65,11 +69,11 @@ export default function CalendarPage() {
       if (!t.due_at || t.status === 'cancelled' || t.due_at < range.from || t.due_at >= range.to) continue
       out.push({ key: 't' + t.id, start: t.due_at, end: new Date(+new Date(t.due_at) + t.duration_min * 60000).toISOString(), title: t.title, memberId: t.assignee_member_id ?? t.related_member_id, kind: 'task', taskId: t.id, status: t.status, repeat: repeatLabel(t.recurrence), routine: !!(t.series_id || t.recurrence) })
     }
-    for (const o of upcomingOccurrences(tasksQ.data ?? [], range.from, range.to, tz)) {
+    for (const o of upcomingOccurrences(tasksQ.data ?? [], range.from, range.to, tz, breaks)) {
       out.push({ key: 'u' + o.key, start: o.at, end: new Date(+new Date(o.at) + o.task.duration_min * 60000).toISOString(), title: o.task.title, memberId: o.task.assignee_member_id ?? o.task.related_member_id, kind: 'task', taskId: o.task.id, repeat: repeatLabel(o.task.recurrence), upcoming: true, routine: true })
     }
     return out.sort((a, b) => (!!a.allDay === !!b.allDay ? (a.start > b.start ? 1 : -1) : a.allDay ? -1 : 1))
-  }, [eventsQ.data, busyQ.data, tasksQ.data, range.from, range.to, tz])
+  }, [eventsQ.data, busyQ.data, tasksQ.data, range.from, range.to, tz, breaks])
   // the list under the calendar shows everyone's things for the day you tap
   // the list under the calendar: in All, a picked person shows only what involves them
   const items = useMemo(() => allItems.filter((i) => sc(i) && (scope !== 'all' || !focus
@@ -199,10 +203,12 @@ export default function CalendarPage() {
 
           <h2 className="font-display mb-3 px-1 text-[20px] font-normal">{format(day, 'EEEE, MMMM d')}</h2>
           {breaks.filter((b) => format(day, 'yyyy-MM-dd') >= b.starts_on && format(day, 'yyyy-MM-dd') <= b.ends_on).map((b) => (
-            <div key={b.id} className="mb-3 flex items-center gap-2.5 rounded-[20px] bg-soft px-4 py-2.5 text-sm">
-              <Palmtree className="h-4 w-4 shrink-0" /><span className="font-medium">{b.title}</span>
-              <span className="text-muted">· {b.series_ids.length} routine{b.series_ids.length === 1 ? '' : 's'} off</span>
-            </div>
+            <button key={b.id} type="button" disabled={me?.kind !== 'adult'} onClick={() => setBreakSheet(b)} data-testid="break-banner"
+              className="mb-3 flex w-full items-center gap-2.5 rounded-[20px] bg-soft px-4 py-2.5 text-left text-sm enabled:active:scale-[.99] disabled:cursor-default">
+              <Palmtree className="h-4 w-4 shrink-0" /><span className="shrink-0 font-medium">{b.title}</span>
+              <span className="min-w-0 flex-1 text-muted">· {breakSummary(b, (id) => memberById(id)?.display_name)}</span>
+              {me?.kind === 'adult' && <ChevronRight className="h-4 w-4 shrink-0 text-muted" />}
+            </button>
           ))}
           {dayItems.length === 0 ? (
             <div className="card"><Empty title={scope === 'mine' ? 'Nothing on your schedule' : scope === 'family' ? 'No family plans or routines' : 'Nothing scheduled'} action={<Button variant="secondary" onClick={() => setSheet({ kind: 'event' })}><CalendarPlus className="h-4 w-4" />Add event</Button>} /></div>
@@ -247,6 +253,7 @@ export default function CalendarPage() {
       <EventSheet open={sheet?.kind === 'event'} event={sheet?.kind === 'event' ? sheet.event : null} defaultDate={format(day, 'yyyy-MM-dd')} onClose={() => setSheet(null)} />
       <BlockSheet open={sheet?.kind === 'block'} block={sheet?.kind === 'block' ? sheet.block : null} defaultDate={format(day, 'yyyy-MM-dd')} onClose={() => setSheet(null)} />
       <ScheduleSheet open={sheet?.kind === 'schedule'} schedule={sheet?.kind === 'schedule' ? sheet.schedule : null} memberId={sheet?.kind === 'schedule' ? sheet.memberId : undefined} onClose={() => setSheet(null)} />
+      <BreakSheet open={!!breakSheet} initial={breakSheet} onClose={() => setBreakSheet(null)} />
     </div>
   )
 }

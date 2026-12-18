@@ -116,6 +116,7 @@ export interface ChatPollVote { message_id: number; member_id: string; option: n
 export interface ChatMemberRow { thread_id: string; member_id: string; last_read_at: string }
 export interface RoutineBreak {
   id: string; household_id: string; title: string; starts_on: string; ends_on: string; series_ids: string[]
+  schedule_ids: string[]; member_ids: string[]
   created_by_member_id: string | null; created_at: string
 }
 export interface ChatMessage {

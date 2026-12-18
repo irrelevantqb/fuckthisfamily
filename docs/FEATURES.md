@@ -215,3 +215,10 @@
 ## Availability: week at a glance
 - Calendar → Availability shows a grid: one row per person, one column per day of the week (arrows and "This week" to move). Each cell shows that person's busy hours that day ("7.5h"); darker means busier, "–" means nothing planned. Overlapping plans count once; "available" overrides don't count.
 - Tap a cell to see that person's day below: each plan with its time and kind (weekly, one-off, event, task) and the free windows of an hour or more between 7 AM and 10 PM ("Free 7 AM – 2:30 PM, after 10 PM"). Tap a one-off time to edit it; "Open schedule" goes to their full schedule.
+
+## Breaks: who's off, routines and weekly times
+- Add a break from the **+ menu (Break / day off)**, Tasks → Routines → Breaks, a person's schedule (**Days off (break)**), or a routine's "Skip days…". Grown-ups only.
+- **Who's on break?** Pick one or several people. Each one ticks their weekly times (School, Piano…) and the routines about them: linked to them, or naming them by full name or initials ("Take NM to school"). Untick anything that keeps going.
+- If the dates overlap a break that's already planned, the sheet offers **Add to it**; or pick a break under "Add to". Otherwise it's a new, separate break.
+- During a break, paused weekly times disappear from the calendar, the schedule chart and Availability (the person shows free), and paused routines don't run or show. Delete or shorten the break and everything comes back.
+- Tap the palm-tree banner on the calendar (or a break in a schedule) to edit or delete it. People whose weekly times are paused get one heads-up.

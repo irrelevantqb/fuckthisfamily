@@ -25,6 +25,12 @@ describe('upcomingOccurrences', () => {
     const occ = upcomingOccurrences([a, b] as Task[], '2026-12-14T08:00:00Z', '2026-12-17T08:00:00Z', tz)
     expect(occ.map((o) => o.task.id + o.at)).toEqual(['b2026-12-16T15:30:00.000Z'])
   })
+  it('skips days a break turns off for that routine', () => {
+    const t = { ...base, id: 'x', series_id: 's1', due_at: '2026-12-14T15:30:00Z' } as Task
+    const brk = [{ starts_on: '2026-12-16', ends_on: '2026-12-17', series_ids: ['s1'] }, { starts_on: '2026-12-18', ends_on: '2026-12-18', series_ids: ['other'] }]
+    const occ = upcomingOccurrences([t], '2026-12-14T08:00:00Z', '2026-12-20T08:00:00Z', tz, brk)
+    expect(occ.map((o) => o.at.slice(0, 10))).toEqual(['2026-12-15', '2026-12-18'])
+  })
   it('labels', () => {
     expect(repeatLabel({ freq: 'weekly', days: [5, 1, 2, 3, 4] })).toBe('Mon–Fri')
     expect(repeatLabel({ freq: 'daily' })).toBe('Every day')
